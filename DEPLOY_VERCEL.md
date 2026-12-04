@@ -30,8 +30,11 @@ As mudanças aprovadas aqui devem ser levadas depois para o sistema oficial.
 ## Banco de dados
 
 O sistema precisa de **MySQL 8** (usa triggers; TiDB e Postgres/Neon não servem).
-Importe o dump (`mysqldump`) no banco de teste. Os comandos `DEFINER=...` do dump podem
-precisar ser removidos se o usuário do banco não tiver privilégio SUPER:
+Importe o dump (`mysqldump`) no banco de teste. Em MySQL gerenciado (Aiven, Azure, Railway...):
+
+1. Ative `log_bin_trust_function_creators = ON` nas configurações avançadas do banco
+   (sem isso os triggers do dump não são criados: erro 1419).
+2. Remova os `DEFINER=...` do dump, porque o usuário do banco não tem privilégio SUPER:
 
 ```bash
 sed -E 's/DEFINER=`[^`]+`@`[^`]+`//g' dump.sql > dump_sem_definer.sql
