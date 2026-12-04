@@ -1,0 +1,11 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: mbescala
+  annotations:
+    github.com/project-slug: mbbr-devportal/mbescala
+    platform.mbsandbox/skeleton-directory: plain-php
+spec:
+  type: service
+  lifecycle: experimental
+  owner: user:default/JRiosMB

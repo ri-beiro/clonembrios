@@ -1,0 +1,74 @@
+# ─── Credenciais e Ambiente ──────────────────────────
+.env
+.env.*
+*.env
+!.env.example
+!.env.test.example
+
+# ─── Uploads do usuário ──────────────────────────────
+/uploads/*.pdf
+/uploads/*.jpg
+/uploads/*.png
+/uploads/*.jpeg
+/uploads/*
+!/uploads/.gitkeep
+!/uploads/.htaccess
+
+# ─── Dependências do Node (se usar build tools) ──────
+node_modules/
+npm-debug.log*
+
+# ─── IDEs e Editores ─────────────────────────────────
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+
+# ─── Sistema Operacional ─────────────────────────────
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ─── Logs ────────────────────────────────────────────
+*.log
+*.out
+*.err
+*.stdout
+*.stderr
+*.exit
+/logs/
+
+# ─── Cache ───────────────────────────────────────────
+/cache/
+*.cache
+
+# ─── Arquivos temporários ────────────────────────────
+*.tmp
+*.bak
+*.orig
+*.swp
+*.swo
+
+# ─── Testes locais e artefatos de auditoria ──────────
+/tests/
+*.out
+*.stdout
+*.stderr
+*.exit
+*.snapshot
+/phase*.json
+
+# ─── Graphify e Análise Local de IA ──────────────────
+graphify-out/
+/graphify-out/
+.graphify/
+
+# ─── Configurações e Artefatos Locais de IA ──────────
+.agents/
+/.agents/
+.specify/
+/.specify/
+
+

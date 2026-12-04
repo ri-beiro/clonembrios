@@ -1,0 +1,38 @@
+name: Application MySQL Database
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Database operation
+        required: true
+        type: choice
+        options: [apply, destroy]
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    uses: mbbr-devportal/platform-shared-pipelines/.github/workflows/application-mysql-database.yml@main
+    with:
+      operation: ${{ inputs.operation }}
+      application-name: ${{ github.event.repository.name }}
+      azure-client-id: ${{ vars.SANDBOX_TERRAFORM_CLIENT_ID }}
+      azure-tenant-id: ${{ vars.AZURE_TENANT_ID }}
+      azure-subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      state-resource-group-name: ${{ vars.TOFU_STATE_RESOURCE_GROUP_NAME }}
+      state-storage-account-name: ${{ vars.TOFU_STATE_STORAGE_ACCOUNT_NAME }}
+      state-container-name: ${{ vars.TOFU_STATE_CONTAINER_NAME }}
+      mysql-resource-group-name: ${{ vars.SANDBOX_MYSQL_RESOURCE_GROUP_NAME }}
+      mysql-server-name: ${{ vars.SANDBOX_MYSQL_SERVER_NAME }}
+      key-vault-name: ${{ vars.SANDBOX_KEY_VAULT_NAME }}
+      key-vault-id: ${{ vars.SANDBOX_MYSQL_KEY_VAULT_ID }}
+      terraform-modules-app-id: ${{ vars.PLATFORM_TERRAFORM_MODULES_APP_ID }}
+      application-mysql-identity-id: ${{ vars.SANDBOX_APPLICATION_MYSQL_IDENTITY_ID }}
+      aks-oidc-issuer-url: ${{ vars.SANDBOX_AKS_OIDC_ISSUER_URL }}
+      delivery-app-id: ${{ vars.DELIVERY_APP_ID }}
+    secrets:
+      azure-client-secret: ${{ secrets.SANDBOX_TERRAFORM_CLIENT_SECRET }}
+      terraform-modules-app-private-key: ${{ secrets.PLATFORM_TERRAFORM_MODULES_APP_PRIVATE_KEY }}
+      delivery-app-private-key: ${{ secrets.DELIVERY_APP_PRIVATE_KEY }}

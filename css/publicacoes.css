@@ -1,0 +1,23 @@
+.mb-publicacoes {
+    width: min(810px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    padding: clamp(14px, 3vw, 24px);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-elevated, #142034);
+    color: var(--text-primary, #fff);
+    overflow: auto;
+}
+
+.mb-publicacoes::backdrop { background: rgba(0, 0, 0, .56); }
+.mb-publicacoes header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.mb-publicacoes header p { color: var(--text-muted); }
+.mb-publicacoes-controles { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.mb-publicacoes-controles .form-group { margin: 0; flex: 1 1 130px; }
+.mb-publicacoes #publicacoes-status { margin-block: 14px; min-height: 1.5em; }
+.mb-publicacoes #publicacoes-resultado { overflow-wrap: anywhere; }
+.mb-publicacoes ul { padding-inline-start: 20px; padding-block: 4px; }
+.mb-publicacoes details { padding: 9px 0; border-bottom: 1px solid var(--border-color); }
+.mb-publicacoes summary { cursor: pointer; font-weight: 600; }
+.mb-publicacoes #publicacoes-confirmar { margin-top: 16px; }
+.mb-publicacoes [hidden] { display: none; }

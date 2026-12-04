@@ -1,0 +1,29 @@
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: application-mysql
+spec:
+  provider: azure
+  parameters:
+    usePodIdentity: "false"
+    clientID: "a987dc1f-eca4-44ae-af3a-15dfd6ff9e98"
+    keyvaultName: "kv-dps-brsouth-bbedf506"
+    tenantId: "9a033719-1a38-4f23-b811-d9a2a4a902d0"
+    objects: |
+      array:
+        - |
+          objectName: mbescala-mysql-username
+          objectType: secret
+          objectAlias: MYSQL_USERNAME
+        - |
+          objectName: mbescala-mysql-password
+          objectType: secret
+          objectAlias: MYSQL_PASSWORD
+  secretObjects:
+    - secretName: application-mysql-8b49633f39674243a087f9fbd918ef15
+      type: Opaque
+      data:
+        - objectName: MYSQL_USERNAME
+          key: MYSQL_USERNAME
+        - objectName: MYSQL_PASSWORD
+          key: MYSQL_PASSWORD

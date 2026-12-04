@@ -1,0 +1,65 @@
+#sistema-acessos .btn-sm { padding: 8px 14px; font-size: 12px; border-radius: var(--r-sm, 8px); cursor: pointer; }
+
+#sistema-acessos { max-width: 960px; margin: 0 auto; padding: 16px 0; }
+#sistema-acessos .page-title  { font-size: 22px; font-weight: 800; color: var(--text-primary); margin-bottom: 4px; letter-spacing: -0.5px; }
+#sistema-acessos .page-sub    { font-size: 13px; color: var(--text-muted); margin-bottom: 28px; }
+
+/* Cards Neumórficos */
+#sistema-acessos .admin-card {
+    background: var(--neu-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl, 18px);
+    padding: 24px;
+    margin-bottom: 22px;
+    box-shadow: var(--neu-raised);
+    transition: var(--transition-spring, all 0.2s ease);
+}
+#sistema-acessos .admin-card h3 { font-size: 14px; font-weight: 700; color: var(--text-primary); margin-top:0; margin-bottom: 18px; text-transform: uppercase; letter-spacing: .6px; }
+
+/* Form */
+#sistema-acessos .form-row  { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#sistema-acessos .form-group { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
+#sistema-acessos .form-group label { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); font-weight: 700; }
+#sistema-acessos .form-group input, .form-group select {
+    padding: 10px 14px; min-height: 42px; background: var(--bg-input, var(--bg-deep)); border: 1px solid var(--border);
+    border-radius: var(--r-md, 10px); color: var(--text-primary); font-family: inherit; font-size: 13.5px;
+    box-shadow: var(--neu-inset); transition: all 0.2s ease;
+}
+#sistema-acessos .form-group input:focus, .form-group select:focus {
+    outline: none; border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(15, 108, 189, 0.2);
+}
+
+/* Alert */
+#sistema-acessos .alert { padding: 12px 16px; border-radius: var(--r-md, 10px); margin-bottom: 18px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+#sistema-acessos .alert.success { background: var(--success-bg); color: var(--success); border: 1px solid rgba(16,185,129,.3); }
+#sistema-acessos .alert.danger  { background: var(--danger-bg);  color: var(--danger); border: 1px solid rgba(239,68,68,.3); }
+
+/* Table */
+#sistema-acessos .table-adm { width: 100%; border-collapse: collapse; }
+#sistema-acessos .table-adm th { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-muted); padding: 10px 14px; text-align: left; border-bottom: 2px solid var(--border); }
+#sistema-acessos .table-adm td { padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-primary); }
+#sistema-acessos .table-adm tr:last-child td { border-bottom: none; }
+#sistema-acessos .table-adm tr:hover td { background: var(--bg-hover, rgba(59,130,246,.03)); }
+
+#sistema-acessos .badge-role  { padding: 3px 9px; border-radius: 20px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+#sistema-acessos .badge-admin { background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(15,108,189,.2); }
+#sistema-acessos .badge-op    { background: var(--success-bg); color: var(--success); border: 1px solid rgba(16,185,129,.2); }
+
+#sistema-acessos .cd-sigla { padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 700; letter-spacing: .5px; background:var(--bg-input, var(--bg-deep)); border:1px solid var(--border); color:var(--text-primary); }
+
+#sistema-acessos .muted { font-size: 12px; color: var(--text-muted); }
+#sistema-acessos .menu-grants { margin: 0 0 20px; padding: 12px; min-width: 0; border: 1px solid var(--border); border-radius: 8px; }
+#sistema-acessos .menu-grants-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; }
+#sistema-acessos .menu-grants-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 1px solid var(--border); border-radius: 6px; }
+#sistema-acessos .menu-grants-group label { line-height: 1.4; }
+#sistema-acessos .cd-grants { min-width: 0; margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+#sistema-acessos .cd-grants p { margin: 0 0 4px; }
+#sistema-acessos .cd-grants-grid { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#sistema-acessos .cd-grants-grid label { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; cursor: pointer; }
+#sistema-acessos .admin-card:has(.table-adm) { overflow-x: auto; }
+@media (max-width: 550px) {
+    #sistema-acessos .admin-card { padding: 16px; }
+    #sistema-acessos .form-row { grid-template-columns: 1fr; }
+}
+#sistema-acessos .superadmin-option { max-width: 100%; }

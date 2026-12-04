@@ -1,0 +1,10 @@
+# SECURITY: Bloqueia acesso direto a arquivos no diretório de uploads
+Options -Indexes
+<Files ~ "\.php$">
+    Order allow,deny
+    Deny from all
+</Files>
+<FilesMatch ".*">
+    Order allow,deny
+    Deny from all
+</FilesMatch>

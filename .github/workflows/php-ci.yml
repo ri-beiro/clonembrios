@@ -1,0 +1,43 @@
+name: php-ci
+
+on:
+  pull_request:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  php-ci:
+    uses: mbbr-devportal/platform-shared-pipelines/.github/workflows/plain-php-ci.yml@main
+    with:
+      trivy-severity: ${{ vars.TRIVY_SEVERITY || 'CRITICAL' }}
+      trivy-enforce: false
+      sonar-enabled: ${{ vars.SONAR_ENABLED == 'true' }}
+      sonar-project-key: ${{ vars.SONAR_PROJECT_KEY }}
+      sonar-host-url: ${{ vars.SONAR_HOST_URL }}
+      sonar-organization: ${{ vars.SONAR_ORGANIZATION }}
+      semgrep-enabled: ${{ vars.SEMGREP_ENABLED == 'true' }}
+      semgrep-config: ${{ vars.SEMGREP_CONFIG || 'auto' }}
+      defectdojo-enabled: ${{ vars.DEFECTDOJO_ENABLED == 'true' }}
+      defectdojo-url: ${{ vars.DEFECTDOJO_URL }}
+      defectdojo-product-type: ${{ vars.DEFECTDOJO_PRODUCT_TYPE || 'Application' }}
+      defectdojo-engagement-name: ${{ vars.DEFECTDOJO_ENGAGEMENT_NAME || 'CI' }}
+    secrets: inherit
+  delivery:
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
+    needs: php-ci
+    uses: mbbr-devportal/platform-shared-pipelines/.github/workflows/delivery-container-image-simplified.yml@main
+    with:
+      application-name: ${{ github.event.repository.name }}
+      container-registry-base: ${{ vars.CONTAINER_REGISTRY_BASE }}
+      delivery-app-id: ${{ vars.DELIVERY_APP_ID }}
+      image-tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    secrets: inherit

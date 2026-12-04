@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: application
+  template:
+    metadata:
+      labels:
+        app: application
+    spec:
+      serviceAccountName: sandbox-workload
+      containers:
+        - name: application
+          image: application
+          ports:
+            - containerPort: 80

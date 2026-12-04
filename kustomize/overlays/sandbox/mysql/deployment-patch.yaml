@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application
+spec:
+  template:
+    metadata:
+      labels:
+        azure.workload.identity/use: "true"
+    spec:
+      containers:
+        - name: application
+          env:
+            - name: MYSQL_HOST
+              value: "mysql-devportal.mysql.database.azure.com"
+            - name: MYSQL_DATABASE
+              value: "mbescala"
+            - name: MYSQL_SSL_CA
+              value: /etc/ssl/certs/ca-certificates.crt
+            - name: MYSQL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: application-mysql-8b49633f39674243a087f9fbd918ef15
+                  key: MYSQL_USERNAME
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: application-mysql-8b49633f39674243a087f9fbd918ef15
+                  key: MYSQL_PASSWORD
+          volumeMounts:
+            - name: mysql-secrets
+              mountPath: /mnt/secrets-store/mysql
+              readOnly: true
+      volumes:
+        - name: mysql-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: application-mysql
