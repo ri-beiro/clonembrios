@@ -1,0 +1,140 @@
+<?php
+/**
+ * importar_banco.php — Importação TEMPORÁRIA de dump MySQL pelo navegador.
+ *
+ * Só funciona quando a variável MBESCALA_IMPORT_TOKEN está definida (Vercel).
+ * Exige o token no formulário. Remova a variável depois de importar.
+ */
+require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/api/config/Database.php';
+
+header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex');
+
+$tokenEsperado = (string) getenv('MBESCALA_IMPORT_TOKEN');
+if (strlen($tokenEsperado) < 16) {
+    http_response_code(404);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit('Página não encontrada.');
+}
+
+/** Divide um dump do mysqldump em comandos, respeitando DELIMITER (triggers). */
+function mbDividirDump(string $sql): array
+{
+    $comandos = [];
+    $delimitador = ';';
+    $atual = '';
+    foreach (preg_split('/\r\n|\n|\r/', $sql) as $linha) {
+        $limpa = trim($linha);
+        if ($atual === '' && ($limpa === '' || str_starts_with($limpa, '-- ') || $limpa === '--')) {
+            continue;
+        }
+        if ($atual === '' && preg_match('/^DELIMITER\s+(\S+)$/i', $limpa, $m)) {
+            $delimitador = $m[1];
+            continue;
+        }
+        $atual .= $linha . "\n";
+        if (str_ends_with(rtrim($linha), $delimitador)) {
+            $comando = trim(substr(rtrim($atual), 0, -strlen($delimitador)));
+            if ($comando !== '') {
+                $comandos[] = $comando;
+            }
+            $atual = '';
+        }
+    }
+    if (trim($atual) !== '') {
+        $comandos[] = trim($atual);
+    }
+    return $comandos;
+}
+
+$resultado = null;
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    @set_time_limit(60);
+    $token = (string) ($_POST['token'] ?? '');
+    $arquivo = $_FILES['dump'] ?? null;
+    if (!hash_equals($tokenEsperado, $token)) {
+        http_response_code(403);
+        $resultado = ['erro' => 'Senha de importação incorreta.'];
+    } elseif (!$arquivo || ($arquivo['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($arquivo['tmp_name'])) {
+        $resultado = ['erro' => 'Arquivo não recebido. Ele precisa ter menos de 4 MB.'];
+    } else {
+        $sql = file_get_contents($arquivo['tmp_name']);
+        $sql = preg_replace('/DEFINER=`[^`]+`@`[^`]+`/', '', $sql);
+        $sql = preg_replace('/\b([a-z_]+)_MBEscala\b/', '$1_mbescala', $sql);
+        $pularTriggers = !empty($_POST['sem_triggers']);
+        try {
+            $pdo = (new Database())->getConnection();
+            $ok = 0;
+            $triggersIgnorados = 0;
+            $erros = [];
+            foreach (mbDividirDump($sql) as $comando) {
+                $ehTrigger = (bool) preg_match('/^\s*(\/\*!\d+\s+)?CREATE\b.{0,120}?\bTRIGGER\b/is', $comando);
+                if ($ehTrigger && $pularTriggers) {
+                    $triggersIgnorados++;
+                    continue;
+                }
+                try {
+                    $pdo->exec($comando);
+                    $ok++;
+                } catch (PDOException $e) {
+                    if ($ehTrigger && str_contains($e->getMessage(), '1419')) {
+                        $triggersIgnorados++;
+                        continue;
+                    }
+                    $erros[] = mb_substr($e->getMessage(), 0, 300) . ' — em: ' . mb_substr($comando, 0, 120);
+                    if (count($erros) >= 15) break;
+                }
+            }
+            $tabelas = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+            $resultado = ['ok' => $ok, 'erros' => $erros, 'triggers_ignorados' => $triggersIgnorados, 'tabelas' => count($tabelas)];
+        } catch (Throwable $e) {
+            $resultado = ['erro' => 'Falha ao conectar no banco: ' . $e->getMessage()];
+        }
+    }
+}
+?><!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex">
+<title>Importar banco — MBEscala (teste)</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#0f1b2e;color:#e6edf5;max-width:640px;margin:40px auto;padding:0 16px}
+ form,.box{background:#16263f;border-radius:12px;padding:20px;margin-top:16px}
+ label{display:block;margin:12px 0 4px}
+ input[type=password],input[type=file]{width:100%;padding:8px;box-sizing:border-box}
+ button{margin-top:16px;padding:10px 18px;background:#bef91b;border:0;border-radius:8px;font-weight:700;cursor:pointer}
+ .erro{color:#ff8a8a}.ok{color:#9be37a}
+ li{margin:6px 0;font-size:13px;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Importar banco de teste</h1>
+<p>Envie o arquivo <code>.sql</code> do dump. A importação apaga e recria as tabelas do banco de teste.</p>
+<?php if ($resultado !== null): ?>
+  <div class="box">
+  <?php if (isset($resultado['erro'])): ?>
+    <p class="erro"><?= htmlspecialchars($resultado['erro'], ENT_QUOTES, 'UTF-8') ?></p>
+  <?php else: ?>
+    <p class="<?= $resultado['erros'] ? 'erro' : 'ok' ?>">
+      <?= $resultado['erros'] ? 'Importação terminou com erros.' : 'Importação concluída com sucesso!' ?>
+    </p>
+    <p>Comandos executados: <?= (int) $resultado['ok'] ?> · Tabelas no banco: <?= (int) $resultado['tabelas'] ?>
+      · Triggers não criados: <?= (int) $resultado['triggers_ignorados'] ?></p>
+    <?php if ($resultado['erros']): ?><ul><?php foreach ($resultado['erros'] as $e): ?>
+      <li><?= htmlspecialchars($e, ENT_QUOTES, 'UTF-8') ?></li><?php endforeach; ?></ul><?php endif; ?>
+    <?php if (!$resultado['erros']): ?><p><a href="/" style="color:#bef91b">Abrir o sistema →</a></p><?php endif; ?>
+  <?php endif; ?>
+  </div>
+<?php endif; ?>
+<form method="post" enctype="multipart/form-data">
+  <label for="token">Senha de importação</label>
+  <input type="password" id="token" name="token" required autocomplete="off">
+  <label for="dump">Arquivo do dump (.sql)</label>
+  <input type="file" id="dump" name="dump" accept=".sql" required>
+  <label><input type="checkbox" name="sem_triggers" value="1"> Importar sem triggers</label>
+  <button type="submit">Importar</button>
+</form>
+</body>
+</html>
