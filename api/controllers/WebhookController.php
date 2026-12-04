@@ -25,7 +25,7 @@ class WebhookController {
             return;
         }
 
-        $stmt = $this->db->prepare('SELECT sigla_cd FROM configuracoes_cd_MBEscala WHERE sigla_cd = ? LIMIT 1');
+        $stmt = $this->db->prepare('SELECT sigla_cd FROM configuracoes_cd_mbescala WHERE sigla_cd = ? LIMIT 1');
         $stmt->execute([$siglaCd]);
         if (!$stmt->fetchColumn()) {
             http_response_code(422);

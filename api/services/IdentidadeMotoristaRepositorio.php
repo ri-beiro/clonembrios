@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class IdentidadeMotoristaRepositorio
 {
-    public const TABELA = 'identidade_pessoa_vinculos_MBEscala';
+    public const TABELA = 'identidade_pessoa_vinculos_mbescala';
     public const TRANSFERENCIA_PENDENTE = 'IDENTIDADE_TRANSFERENCIA_PENDENTE';
     private static ?WeakMap $tabelas = null;
 
@@ -62,7 +62,7 @@ final class IdentidadeMotoristaRepositorio
         $propria = !$this->db->inTransaction();
         if ($propria) $this->db->beginTransaction();
         try {
-            $stmtMot = $this->db->prepare('SELECT id, nome, sigla_cd FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+            $stmtMot = $this->db->prepare('SELECT id, nome, sigla_cd FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
             $stmtMot->execute([$idMotorista, $siglaCd]);
             $motorista = $stmtMot->fetch(PDO::FETCH_ASSOC);
             if (!$motorista) {

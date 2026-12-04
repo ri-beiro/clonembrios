@@ -6,6 +6,7 @@ date_default_timezone_set('America/Sao_Paulo');
  */
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/permissoes.php';
+require_once __DIR__ . '/db_session.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     // SECURITY: cookies HttpOnly + Secure + SameSite=Strict
@@ -18,6 +19,9 @@ if (session_status() === PHP_SESSION_NONE) {
     ]);
     session_start();
 }
+
+// Modo de teste: entra automaticamente sem tela de login (MBESCALA_SEM_LOGIN=1).
+mbLoginAutomatico();
 
 // SECURITY: Timeout de inatividade — 2 horas
 const SESSION_TIMEOUT_SECONDS = 7200;

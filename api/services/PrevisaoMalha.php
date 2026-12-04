@@ -70,10 +70,10 @@ final class PrevisaoMalha
             $vigencias = (new RegimeEscalaRepositorio($this->db, $this->cd))->vigencias() ?? [];
             $legado = $vigencias
                 ? (int)$vigencias[0]['folgas_legado']
-                : (int)($this->consultarLinhas('SELECT folgas_por_semana FROM configuracoes_cd_MBEscala WHERE sigla_cd = ?', [$this->cd])[0]['folgas_por_semana'] ?? 0);
+                : (int)($this->consultarLinhas('SELECT folgas_por_semana FROM configuracoes_cd_mbescala WHERE sigla_cd = ?', [$this->cd])[0]['folgas_por_semana'] ?? 0);
             $legado = in_array($legado, [1, 2], true) ? $legado : null;
             $motoristas = $this->consultarLinhas("SELECT id, status, dia_folga_semanal, folga_ref_data
-                FROM motoristas_MBEscala WHERE sigla_cd = ?
+                FROM motoristas_mbescala WHERE sigla_cd = ?
                 AND grupo NOT IN ('Inspecao', 'Inspeção', 'Treinamento Truck', 'Treinamento Carreta') ORDER BY id", [$this->cd]);
             $motoristas=(new FolgasPlanejadasRepositorio($this->db,$this->cd))->anexar($motoristas);
             $ocorrencias = $this->ocorrencias($inicio, $fim);
@@ -104,7 +104,7 @@ final class PrevisaoMalha
     {
         $porDia = array_fill_keys(self::DIAS, []);
         $rotas = $this->consultarLinhas("SELECT id, dia_semana, grupo_exigido, horario_saida, duracao_estimada_hs, is_pernoite
-            FROM rotas_MBEscala WHERE sigla_cd = ? AND situacao = 'Ativa' ORDER BY horario_saida, id", [$this->cd]);
+            FROM rotas_mbescala WHERE sigla_cd = ? AND situacao = 'Ativa' ORDER BY horario_saida, id", [$this->cd]);
         foreach ($rotas as $rota) {
             $dias = $rota['dia_semana'] === 'Todos' ? self::DIAS : [$rota['dia_semana']];
             foreach ($dias as $dia) {
@@ -144,7 +144,7 @@ final class PrevisaoMalha
         $ate = $fim->format('Y-m-d');
         $limite = $fim->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $linhas = $this->consultarLinhas("SELECT o.id_motorista, o.data, o.tipo, o.hora_inicio, o.hora_fim, o.starts_at, o.ends_at
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id = o.id_motorista AND m.sigla_cd = ?
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id = o.id_motorista AND m.sigla_cd = ?
             WHERE o.tipo <> 'Plantao' AND (o.data BETWEEN ? AND ? OR (o.tipo = 'Folga' AND o.starts_at < ? AND o.ends_at > ?))",
             [$this->cd, $anteriores, $ate, $limite, $inicio->format('Y-m-d') . ' 00:00:00']);
         $porMotorista = [];
@@ -209,7 +209,7 @@ final class PrevisaoMalha
 
     private function escalas(string $de, string $ate, bool $medicao): array
     {
-        $medida = $medicao ? "EXISTS(SELECT 1 FROM veiculo_historico_uso_MBEscala u
+        $medida = $medicao ? "EXISTS(SELECT 1 FROM veiculo_historico_uso_mbescala u
             WHERE u.id_escala = e.id AND u.medicao_inicio IS NOT NULL AND u.medicao_fim > u.medicao_inicio)" : 'NULL';
         $linhas = $this->consultarLinhas("SELECT e.id, e.data_escala, e.id_rota, e.status_escala, e.atraso_minutos,
             COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida) AS saida_planejada,
@@ -219,10 +219,10 @@ final class PrevisaoMalha
                 WHEN e.hora_saida_snapshot IS NOT NULL AND e.duracao_snapshot_hs IS NOT NULL THEN e.snapshot_origem
                 ELSE 'malha_atual' END AS origem_planejamento,
             m.id AS motorista_cd, v.id AS veiculo_cd, a.id AS ajudante_cd, r.is_restrito, r.is_pernoite, e.id_ajudante, {$medida} AS medicao
-            FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
-            LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
-            LEFT JOIN veiculos_MBEscala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
+            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+            LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
+            LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
             WHERE e.data_escala BETWEEN ? AND ?
                AND NOT (UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) = 'MOD-AVI-FT' AND e.status_escala IN ('Extra Pendente','Cancelada') AND e.id_motorista IS NULL AND e.id_veiculo IS NULL AND e.id_ajudante IS NULL) ORDER BY e.data_escala, saida_planejada, e.id",
             [$this->cd, $de, $ate]);
@@ -287,7 +287,7 @@ final class PrevisaoMalha
     private function fonteMedicao(): bool
     {
         return (int)$this->db->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-            AND TABLE_NAME = 'veiculo_historico_uso_MBEscala'
+            AND TABLE_NAME = 'veiculo_historico_uso_mbescala'
             AND COLUMN_NAME IN ('id_escala','medicao_inicio','medicao_fim')")->fetchColumn() === 3;
     }
 

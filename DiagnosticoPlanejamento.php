@@ -64,10 +64,10 @@ final class DiagnosticoPlanejamento
         if($inicio>$domingo->modify('+6 days')->format('Y-m-d'))return ['movimentos'=>[],'motoristas'=>0,'inicio'=>$inicio];
         $saida=OcupacaoVeiculo::saidaSql();$fim=OcupacaoVeiculo::fimSql($this->db);
         $jornadas=$this->ler("SELECT e.id_motorista,e.data_escala,e.id_rota,$saida AS inicio,$fim AS fim
-            FROM escalas_MBEscala e JOIN motoristas_MBEscala m ON m.id=e.id_motorista
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e JOIN motoristas_mbescala m ON m.id=e.id_motorista
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE m.sigla_cd=? AND e.status_escala<>'Cancelada' ORDER BY e.data_escala,e.id");
         $intervalos=[];$ignorar=[];
         foreach($jornadas as $j){
@@ -77,8 +77,8 @@ final class DiagnosticoPlanejamento
             if($a===false||$b===false||$b<=$a){$ignorar[$id]=true;continue;}$intervalos[$id][]=[$a,$b];
         }
         // Ocorrências e identidades entre CDs exigem avaliação individual completa.
-        foreach($this->ler("SELECT DISTINCT o.id_motorista FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id=o.id_motorista WHERE m.sigla_cd=? AND o.tipo<>'Plantao'") as $o)$ignorar[(int)$o['id_motorista']]=true;
-        foreach($this->ler('SELECT DISTINCT id_motorista FROM identidade_pessoa_vinculos_MBEscala WHERE sigla_cd=?') as $o)$ignorar[(int)$o['id_motorista']]=true;
+        foreach($this->ler("SELECT DISTINCT o.id_motorista FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id=o.id_motorista WHERE m.sigla_cd=? AND o.tipo<>'Plantao'") as $o)$ignorar[(int)$o['id_motorista']]=true;
+        foreach($this->ler('SELECT DISTINCT id_motorista FROM identidade_pessoa_vinculos_mbescala WHERE sigla_cd=?') as $o)$ignorar[(int)$o['id_motorista']]=true;
         $demanda=[];$tipos=[];
         foreach($rotas as $r){$g=$r['grupo_exigido'].(!empty($r['is_restrito'])?' / restrita':'');$demanda[$r['dia_semana']][$g]=($demanda[$r['dia_semana']][$g]??0)+1;$tipos[$g]=$r;}
         $cal=[];$cap=[];$grupos=[];$dias=[];
@@ -125,10 +125,10 @@ final class DiagnosticoPlanejamento
         if(!$data)throw new InvalidArgumentException('Selecione uma data válida.');
         // Semana civil completa, incluindo as bordas para detectar intervalos longos.
         $domingo=$data->modify('-'.(int)$data->format('w').' days');
-        $m=$this->ler("SELECT id,grupo,grupos_adicionais,dia_folga_semanal,folga_ref_data FROM motoristas_MBEscala WHERE sigla_cd=? AND status='Disponivel' ORDER BY id");
+        $m=$this->ler("SELECT id,grupo,grupos_adicionais,dia_folga_semanal,folga_ref_data FROM motoristas_mbescala WHERE sigla_cd=? AND status='Disponivel' ORDER BY id");
         $repo=new FolgasPlanejadasRepositorio($this->db,$this->cd);$m=$repo->anexar($m,$ator!==null);
-        $rotas=$this->ler("SELECT id,grupo_exigido,dia_semana,horario_saida,duracao_estimada_hs,is_pernoite,is_restrito,paradas_json FROM rotas_MBEscala WHERE sigla_cd=? AND situacao='Ativa' AND UPPER(TRIM(COALESCE(grupo_exigido,'')))<>'MOD-AVI-FT' ORDER BY id");
-        $cfg=$this->ler('SELECT folgas_por_semana FROM configuracoes_cd_MBEscala WHERE sigla_cd=?');
+        $rotas=$this->ler("SELECT id,grupo_exigido,dia_semana,horario_saida,duracao_estimada_hs,is_pernoite,is_restrito,paradas_json FROM rotas_mbescala WHERE sigla_cd=? AND situacao='Ativa' AND UPPER(TRIM(COALESCE(grupo_exigido,'')))<>'MOD-AVI-FT' ORDER BY id");
+        $cfg=$this->ler('SELECT folgas_por_semana FROM configuracoes_cd_mbescala WHERE sigla_cd=?');
         $vig=(new RegimeEscalaRepositorio($this->db,$this->cd))->vigencias()??[];
         $legado=$vig?(int)$vig[0]['folgas_legado']:(isset($cfg[0])?(int)$cfg[0]['folgas_por_semana']:null);
         $dias=[];$alertas=[];$pernoites=[];

@@ -64,7 +64,7 @@ final class PublicacaoEscalaRepositorio
                 }
                 throw new DomainException('O planejamento mudou ou possui impedimentos. Atualize a prévia.', 409);
             }
-            $stmt = $this->db->prepare('INSERT INTO escala_publicacoes_MBEscala
+            $stmt = $this->db->prepare('INSERT INTO escala_publicacoes_mbescala
                 (sigla_cd, data_escala, versao, snapshot, hash_snapshot, motivo, id_usuario, publicado_em)
                 VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())');
             $stmt->execute([$this->cd, $dia, $versaoBase + 1, self::json($previa['snapshot']), $hash, $motivo, $ator]);
@@ -91,7 +91,7 @@ final class PublicacaoEscalaRepositorio
 
         // A leitura do catálogo inteiro do CD e das linhas diárias protege a composição
         // do snapshot enquanto a transação valida e publica.
-        $stmt = $this->db->prepare('SELECT id, situacao, dia_semana FROM rotas_MBEscala
+        $stmt = $this->db->prepare('SELECT id, situacao, dia_semana FROM rotas_mbescala
             WHERE sigla_cd = ? ORDER BY id' . $lock);
         $stmt->execute([$this->cd]);
         $rotasExigidas = [];
@@ -103,7 +103,7 @@ final class PublicacaoEscalaRepositorio
         $linhas = $this->escalas($dia, $lock);
 
         $stmt = $this->db->prepare('SELECT folgas_por_semana, folga_domingo_garantida, max_domingos_trabalhados_mes
-            FROM configuracoes_cd_MBEscala WHERE sigla_cd = ?' . $lock);
+            FROM configuracoes_cd_mbescala WHERE sigla_cd = ?' . $lock);
         $stmt->execute([$this->cd]);
         $legado = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
         $vigencias = (new RegimeEscalaRepositorio($this->db, $this->cd))->vigencias($travar) ?? [];
@@ -179,14 +179,14 @@ final class PublicacaoEscalaRepositorio
                 av.id_veiculo AS id_veiculo_projecao, av.data_alocacao AS dia_frota, av.status AS status_frota,
                 av.hora_saida_planejada AS hora_frota, av.duracao_planejada AS duracao_frota,
                 ar.id AS registro_atraso
-            FROM rotas_MBEscala r
-            JOIN escalas_MBEscala e ON e.id_rota = r.id AND e.data_escala = ?
-            LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
-            LEFT JOIN veiculos_MBEscala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = r.sigla_cd
-            LEFT JOIN alocacoes_veiculo_MBEscala av ON av.id_escala = e.id
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala = e.id
+            FROM rotas_mbescala r
+            JOIN escalas_mbescala e ON e.id_rota = r.id AND e.data_escala = ?
+            LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
+            LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = r.sigla_cd
+            LEFT JOIN alocacoes_veiculo_mbescala av ON av.id_escala = e.id
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala = e.id
             WHERE r.sigla_cd = ?
               AND NOT (UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) = 'MOD-AVI-FT' AND e.status_escala IN ('Extra Pendente','Cancelada') AND e.id_motorista IS NULL AND e.id_veiculo IS NULL AND e.id_ajudante IS NULL)
               ORDER BY e.id_rota, e.id" . $lock);
@@ -300,7 +300,7 @@ final class PublicacaoEscalaRepositorio
     private function versao(string $dia, ?int $versao = null, bool $travar = false): ?array
     {
         $sql = 'SELECT id, sigla_cd, data_escala, versao, snapshot, hash_snapshot, motivo, id_usuario, publicado_em AS publicado_em_utc
-            FROM escala_publicacoes_MBEscala WHERE sigla_cd = ? AND data_escala = ?';
+            FROM escala_publicacoes_mbescala WHERE sigla_cd = ? AND data_escala = ?';
         $args = [$this->cd, $dia];
         if ($versao !== null) {
             $sql .= ' AND versao = ?';

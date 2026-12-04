@@ -2,7 +2,7 @@
 require_once __DIR__ . "/JornadaPernoite.php";
 /**
  * DeslocamentoLocalService — Fase 1, sem chamadas externas.
- * A fonte de KM/minutos e a tabela existente pegada_cache_MBEscala.
+ * A fonte de KM/minutos e a tabela existente pegada_cache_mbescala.
  * A chave e sempre restrita ao CD efetivo da sessao.
  */
 class DeslocamentoLocalService {
@@ -21,7 +21,7 @@ class DeslocamentoLocalService {
     public function consultarRotas(string $siglaCd, array $rotas, bool $bloquear = false): array {
         $stmt = $this->conn->prepare(
             'SELECT id_rota, sigla_loja, endereco, distancia_km, tempo_minutos, lat, lng'
-            . ' FROM pegada_cache_MBEscala WHERE sigla_cd = ?' . ($bloquear ? ' FOR UPDATE' : '')
+            . ' FROM pegada_cache_mbescala WHERE sigla_cd = ?' . ($bloquear ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$siglaCd]);
         $porRota = [];

@@ -1,6 +1,6 @@
 <?php
 /**
- * Fase 2 — Cadastro de lojas, reutilizando SOMENTE pegada_cache_MBEscala.
+ * Fase 2 — Cadastro de lojas, reutilizando SOMENTE pegada_cache_mbescala.
  * Os valores pertencem ao CD+rota+loja no esquema atual; nada altera
  * automaticamente o dia da rota, as escalas ou os cálculos já publicados.
  */
@@ -33,8 +33,8 @@ class LojaCadastroService {
         $st = $this->conn->prepare(
             'SELECT c.id, c.id_rota, c.sigla_loja, c.endereco, c.distancia_km,
                     c.tempo_minutos, c.data_atualizacao, r.dia_semana, r.situacao
-               FROM pegada_cache_MBEscala c
-               LEFT JOIN rotas_MBEscala r ON r.id = c.id_rota AND r.sigla_cd = c.sigla_cd
+               FROM pegada_cache_mbescala c
+               LEFT JOIN rotas_mbescala r ON r.id = c.id_rota AND r.sigla_cd = c.sigla_cd
               WHERE c.sigla_cd = ?
               ORDER BY c.sigla_loja, c.id_rota'
         );
@@ -110,12 +110,12 @@ class LojaCadastroService {
 
     private function referencia(bool $forUpdate): array {
         $suffix = $forUpdate ? ' FOR UPDATE' : '';
-        $r = $this->conn->prepare('SELECT id, sigla_cd FROM rotas_MBEscala WHERE sigla_cd = ?' . $suffix);
+        $r = $this->conn->prepare('SELECT id, sigla_cd FROM rotas_mbescala WHERE sigla_cd = ?' . $suffix);
         $r->execute([$this->cd]);
         $rotas = [];
         foreach ($r->fetchAll(PDO::FETCH_ASSOC) as $row) $rotas[strtoupper((string)$row['id'])] = true;
         $c = $this->conn->prepare('SELECT id, id_rota, sigla_loja, endereco, distancia_km, tempo_minutos, data_atualizacao
-            FROM pegada_cache_MBEscala WHERE sigla_cd = ?' . $suffix);
+            FROM pegada_cache_mbescala WHERE sigla_cd = ?' . $suffix);
         $c->execute([$this->cd]);
         $cache = [];
         foreach ($c->fetchAll(PDO::FETCH_ASSOC) as $row) {
@@ -226,10 +226,10 @@ class LojaCadastroService {
             $p = $this->planejar($rows, $overwrite, $rotas, $cache);
             if (!hash_equals($p['token'], $token)) throw new RuntimeException('Dados mudaram após a prévia. Refaça a conferência.');
             if ($p['erros'] || $p['contagem']['conflito']) throw new InvalidArgumentException('Existem erros ou conflitos. Nenhum registro foi alterado.');
-            $insert = $this->conn->prepare('INSERT INTO pegada_cache_MBEscala
+            $insert = $this->conn->prepare('INSERT INTO pegada_cache_mbescala
                 (sigla_cd,id_rota,sigla_loja,endereco,distancia_km,tempo_minutos)
                 VALUES (?,?,?,?,?,?)');
-            $update = $this->conn->prepare('UPDATE pegada_cache_MBEscala
+            $update = $this->conn->prepare('UPDATE pegada_cache_mbescala
                 SET endereco = ?, distancia_km = ?, tempo_minutos = ?, data_atualizacao = CURRENT_TIMESTAMP
                 WHERE id = ? AND sigla_cd = ?');
             foreach ($p['itens'] as $i) {

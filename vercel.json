@@ -1,0 +1,11 @@
+{
+  "functions": {
+    "api/vercel.php": {
+      "runtime": "vercel-php@0.9.0",
+      "maxDuration": 60
+    }
+  },
+  "routes": [
+    { "src": "/(.*)", "dest": "/api/vercel.php" }
+  ]
+}

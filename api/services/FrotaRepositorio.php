@@ -9,7 +9,7 @@ final class FrotaRepositorio
 
     public function veiculos(array $filtros, bool $paginar, bool $rotas = true): array
     {
-        $join = ' FROM veiculos_MBEscala v LEFT JOIN tipos_veiculo_MBEscala t
+        $join = ' FROM veiculos_mbescala v LEFT JOIN tipos_veiculo_mbescala t
                   ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd';
         $where = ' WHERE v.sigla_cd=?';
         $params = [$this->cd];
@@ -61,8 +61,8 @@ final class FrotaRepositorio
         $ids = array_column($items, 'id');
         $marcadores = self::marcadores($ids);
         $stmt = $this->db->prepare("SELECT vr.id_veiculo, vr.id_rota, vr.prioridade
-            FROM veiculo_rotas_MBEscala vr
-            JOIN rotas_MBEscala r ON r.id=vr.id_rota AND r.sigla_cd=?
+            FROM veiculo_rotas_mbescala vr
+            JOIN rotas_mbescala r ON r.id=vr.id_rota AND r.sigla_cd=?
             WHERE vr.id_veiculo IN ($marcadores)
             ORDER BY vr.id_veiculo, vr.id_rota");
         $stmt->execute([$this->cd, ...$ids]);
@@ -81,11 +81,11 @@ final class FrotaRepositorio
     {
         $stmt = $this->db->prepare("SELECT av.*, m.id AS id_motorista, r.id AS id_rota, e.data_escala,
                 m.nome AS motorista_nome, v.placa AS veiculo_placa, r.cor AS cor_rota
-            FROM alocacoes_veiculo_MBEscala av
-            JOIN escalas_MBEscala e ON e.id=av.id_escala
-            JOIN veiculos_MBEscala v ON v.id=av.id_veiculo AND v.sigla_cd=?
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
+            FROM alocacoes_veiculo_mbescala av
+            JOIN escalas_mbescala e ON e.id=av.id_escala
+            JOIN veiculos_mbescala v ON v.id=av.id_veiculo AND v.sigla_cd=?
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             WHERE av.data_alocacao=? AND (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
               AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
               AND (av.status<>'Alocado' OR e.id_veiculo=av.id_veiculo)
@@ -102,13 +102,13 @@ final class FrotaRepositorio
         $ocupFim = OcupacaoVeiculo::fimSql($this->db instanceof PDO ? $this->db : null);
         $canceladas = $historico ? " OR (e.status_escala='Cancelada' AND e.data_escala>=DATE(?) AND e.data_escala<DATE(?))" : '';
         $stmt = $this->db->prepare(self::escalaSelect() . ", $ocupInicio AS ocupacao_inicio, $ocupFim AS ocupacao_fim
-            FROM escalas_MBEscala e
-            JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=?
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
-            LEFT JOIN ajudantes_MBEscala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e
+            JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
+            LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id_veiculo IN ($marcadores)
               AND (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
               AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
@@ -122,12 +122,12 @@ final class FrotaRepositorio
     public function pendencias(string $inicio, string $fim, int $pagina): array
     {
         $limite = 100;
-        $from = " FROM escalas_MBEscala e
-            JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-            JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
-            LEFT JOIN ajudantes_MBEscala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
+        $from = " FROM escalas_mbescala e
+            JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+            LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
             WHERE e.id_veiculo IS NULL AND COALESCE(e.status_escala,'Prevista')<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
               AND e.data_escala>=? AND e.data_escala<=?
@@ -164,8 +164,8 @@ final class FrotaRepositorio
     {
         if (!$ids) return [];
         $marcadores = self::marcadores($ids);
-        $stmt = $this->db->prepare("SELECT p.* FROM veiculos_paradas_MBEscala p
-            JOIN veiculos_MBEscala v ON v.id=p.id_veiculo AND v.sigla_cd=?
+        $stmt = $this->db->prepare("SELECT p.* FROM veiculos_paradas_mbescala p
+            JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=?
             WHERE p.id_veiculo IN ($marcadores) AND p.data_inicio<? AND p.data_fim>?
             ORDER BY p.data_inicio, p.id");
         $stmt->execute([$this->cd, ...$ids, $fim, $inicio]);
@@ -182,13 +182,13 @@ final class FrotaRepositorio
                 ((e.id_rota IS NOT NULL AND r.id IS NULL) OR (e.id_motorista IS NOT NULL AND m.id IS NULL)
                     OR (e.id_ajudante IS NOT NULL AND aj.id IS NULL) OR t.id IS NULL
                     OR $ocupFim IS NULL OR $ocupInicio IS NULL) AS inconsistente
-            FROM escalas_MBEscala e
-            JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=?
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
-            LEFT JOIN ajudantes_MBEscala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e
+            JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
+            LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id_veiculo=? AND COALESCE(e.status_escala,'Prevista')<>'Cancelada'
               AND ($ocupFim>? OR $ocupFim IS NULL)" . ($fim !== null ? " AND ($ocupInicio<? OR $ocupInicio IS NULL)" : '') . "
             ORDER BY inicio, e.id FOR UPDATE");
@@ -238,7 +238,7 @@ final class FrotaRepositorio
 
     public function auditar(int $veiculo, string $acao, ?array $anterior, ?array $posterior, ?string $motivo, ?int $parada = null): void
     {
-        $stmt = $this->db->prepare('INSERT INTO frota_auditoria_MBEscala
+        $stmt = $this->db->prepare('INSERT INTO frota_auditoria_mbescala
             (id_veiculo, sigla_cd, id_parada, id_usuario, username, acao, anterior, posterior, motivo, registrado_em)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([$veiculo, $this->cd, $parada, $_SESSION['user_id'] ?? null, $_SESSION['username'] ?? 'sistema',
@@ -252,10 +252,10 @@ final class FrotaRepositorio
                 atual.placa AS veiculo_placa, m.nome AS motorista_nome,
                 e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
                 r.is_pernoite,r.horario_saida,r.duracao_estimada_hs
-            FROM escalas_MBEscala e
-            JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
-            LEFT JOIN veiculos_MBEscala atual ON atual.id=e.id_veiculo AND atual.sigla_cd=r.sigla_cd
+            FROM escalas_mbescala e
+            JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+            LEFT JOIN veiculos_mbescala atual ON atual.id=e.id_veiculo AND atual.sigla_cd=r.sigla_cd
             WHERE e.id=? AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
               AND (e.id_veiculo IS NULL OR atual.id IS NOT NULL)";
         $stmt = $this->db->prepare($sql);
@@ -268,9 +268,9 @@ final class FrotaRepositorio
         $resultado = ['escala'=>$dados, 'compatibilidade_fisica'=>self::COMPATIBILIDADE_FISICA];
         if ($codigo !== null) return $resultado + ['veiculos'=>[], 'codigo'=>$codigo, 'msg'=>JornadaPernoite::MENSAGEM_REPOUSO];
         $stmt = $this->db->prepare("SELECT v.id, v.placa, t.descricao AS tipo_descricao, vr.prioridade, v.status
-            FROM veiculo_rotas_MBEscala vr
-            JOIN veiculos_MBEscala v ON v.id=vr.id_veiculo AND v.sigla_cd=?
-            JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            FROM veiculo_rotas_mbescala vr
+            JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=?
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             WHERE vr.id_rota=? ORDER BY (vr.prioridade='Primaria') DESC, v.placa, v.id");
         $stmt->execute([$this->cd, $dados['id_rota']]);
         $habilitados = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -286,20 +286,20 @@ final class FrotaRepositorio
 
     public function trilhaEscala(int $idEscala, int $idVeiculo): ?array
     {
-        $stmt = $this->db->prepare("SELECT e.id FROM escalas_MBEscala e
-            JOIN veiculos_MBEscala v ON v.id=? AND v.sigla_cd=?
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
+        $stmt = $this->db->prepare("SELECT e.id FROM escalas_mbescala e
+            JOIN veiculos_mbescala v ON v.id=? AND v.sigla_cd=?
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             WHERE e.id=? AND (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
-              AND (e.id_veiculo=v.id OR EXISTS (SELECT 1 FROM escalas_auditoria_MBEscala ea
+              AND (e.id_veiculo=v.id OR EXISTS (SELECT 1 FROM escalas_auditoria_mbescala ea
                 WHERE ea.id_escala=e.id AND (ea.id_veiculo_de=v.id OR ea.id_veiculo_para=v.id)))");
         $stmt->execute([$idVeiculo, $this->cd, $idEscala]);
         if (!$stmt->fetchColumn()) return null;
         $stmt = $this->db->prepare("SELECT ea.id, ea.acao, ea.timestamp, ea.username, ea.motivo,
                 vd.placa AS veiculo_de_placa, vp.placa AS veiculo_para_placa
-            FROM escalas_auditoria_MBEscala ea
-            LEFT JOIN veiculos_MBEscala vd ON vd.id=ea.id_veiculo_de AND vd.sigla_cd=?
-            LEFT JOIN veiculos_MBEscala vp ON vp.id=ea.id_veiculo_para AND vp.sigla_cd=?
+            FROM escalas_auditoria_mbescala ea
+            LEFT JOIN veiculos_mbescala vd ON vd.id=ea.id_veiculo_de AND vd.sigla_cd=?
+            LEFT JOIN veiculos_mbescala vp ON vp.id=ea.id_veiculo_para AND vp.sigla_cd=?
             WHERE ea.id_escala=? AND (ea.id_veiculo_de=? OR ea.id_veiculo_para=?)
             ORDER BY ea.timestamp DESC, ea.id DESC");
         $stmt->execute([$this->cd, $this->cd, $idEscala, $idVeiculo, $idVeiculo]);
@@ -317,24 +317,24 @@ final class FrotaRepositorio
                 SUM(CASE WHEN h.id_escala IS NOT NULL THEN h.km_acumulado END) AS km_medidos,
                 SUM(CASE WHEN h.id_escala IS NOT NULL THEN h.tempo_motor_minutos END) AS minutos_motor_medidos,
                 SUM(CASE WHEN h.id_escala IS NOT NULL THEN h.consumo_combustivel END) AS consumo_medido
-            FROM veiculo_historico_uso_MBEscala h
-            JOIN veiculos_MBEscala v ON v.id=h.id_veiculo AND v.sigla_cd=?
+            FROM veiculo_historico_uso_mbescala h
+            JOIN veiculos_mbescala v ON v.id=h.id_veiculo AND v.sigla_cd=?
             WHERE h.id_veiculo IN ($marcadores) AND h.data_uso>=DATE(?) AND h.data_uso<DATE(?)
             GROUP BY h.id_veiculo");
         $eventoStmt = $this->db->prepare("SELECT fa.id, fa.id_veiculo, fa.id_parada, fa.acao, fa.motivo,
                 fa.registrado_em, fa.username, fa.anterior, fa.posterior
-            FROM frota_auditoria_MBEscala fa
-            JOIN veiculos_MBEscala v ON v.id=fa.id_veiculo AND v.sigla_cd=fa.sigla_cd
+            FROM frota_auditoria_mbescala fa
+            JOIN veiculos_mbescala v ON v.id=fa.id_veiculo AND v.sigla_cd=fa.sigla_cd
             WHERE fa.sigla_cd=? AND fa.id_veiculo IN ($marcadores) AND fa.registrado_em>=? AND fa.registrado_em<?
             ORDER BY fa.registrado_em DESC, fa.id DESC");
         $trocaStmt = $this->db->prepare("SELECT ea.id, ea.id_escala, ea.acao, ea.timestamp, e.data_escala, r.id AS id_rota,
                 vd.id AS id_veiculo_de, vp.id AS id_veiculo_para, vd.placa AS veiculo_de_placa, vp.placa AS veiculo_para_placa
-            FROM escalas_auditoria_MBEscala ea
-            JOIN escalas_MBEscala e ON e.id=ea.id_escala
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=?
-            LEFT JOIN veiculos_MBEscala vd ON vd.id=ea.id_veiculo_de AND vd.sigla_cd=?
-            LEFT JOIN veiculos_MBEscala vp ON vp.id=ea.id_veiculo_para AND vp.sigla_cd=?
+            FROM escalas_auditoria_mbescala ea
+            JOIN escalas_mbescala e ON e.id=ea.id_escala
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
+            LEFT JOIN veiculos_mbescala vd ON vd.id=ea.id_veiculo_de AND vd.sigla_cd=?
+            LEFT JOIN veiculos_mbescala vp ON vp.id=ea.id_veiculo_para AND vp.sigla_cd=?
             WHERE (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
               AND (vd.id IN ($marcadores) OR vp.id IN ($marcadores))
               AND ea.acao IN ('alocou_veiculo','trocou_veiculo','desalocou_veiculo')

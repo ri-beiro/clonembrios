@@ -22,7 +22,7 @@ final class PlanoFolgasCenario
     public function comparar(DateTimeImmutable $data, array $rotas, ?array $rotasPadraoSemanal = null): array
     {
         $dia = $data->format('Y-m-d');
-        $config = $this->ler('SELECT * FROM configuracoes_cd_MBEscala WHERE sigla_cd=?', [$this->cd])[0] ?? [];
+        $config = $this->ler('SELECT * FROM configuracoes_cd_mbescala WHERE sigla_cd=?', [$this->cd])[0] ?? [];
         $vigencias = (new RegimeEscalaRepositorio($this->db, $this->cd))->vigencias() ?? [];
         $vigente = RegimeEscalaRepositorio::efetiva($vigencias, $dia);
         $legado = $vigencias ? ($vigencias[0]['folgas_legado'] ?? null) : ($config['folgas_por_semana'] ?? null);
@@ -65,7 +65,7 @@ final class PlanoFolgasCenario
     public function planejarRecursosMultidia(DateTimeImmutable $inicio, int $totalDias, array $rotasPadrao): array
     {
         $dia = $inicio->format('Y-m-d');
-        $config = $this->ler('SELECT * FROM configuracoes_cd_MBEscala WHERE sigla_cd=?', [$this->cd])[0] ?? [];
+        $config = $this->ler('SELECT * FROM configuracoes_cd_mbescala WHERE sigla_cd=?', [$this->cd])[0] ?? [];
         $vigencias = (new RegimeEscalaRepositorio($this->db, $this->cd))->vigencias() ?? [];
         $vigente = RegimeEscalaRepositorio::efetiva($vigencias, $dia);
         $legado = $vigencias ? ($vigencias[0]['folgas_legado'] ?? null) : ($config['folgas_por_semana'] ?? null);
@@ -524,15 +524,15 @@ final class PlanoFolgasCenario
         $fimDia = $fimJanela->format('Y-m-d') . ' 00:00:00';
         $inicioHistorico = $inicio->modify('-28 days')->format('Y-m-d');
         $motoristas = $this->ler("SELECT id,grupo,grupos_adicionais,dia_folga_semanal,folga_ref_data
-            FROM motoristas_MBEscala WHERE sigla_cd=? AND status='Disponivel'
+            FROM motoristas_mbescala WHERE sigla_cd=? AND status='Disponivel'
               AND grupo NOT IN ('Inspecao','Inspeção','Treinamento Truck','Treinamento Carreta') ORDER BY id", [$this->cd]);
         $motoristas=(new FolgasPlanejadasRepositorio($this->db,$this->cd))->anexar($motoristas);
         $veiculos = $this->ler("SELECT vr.id_rota,v.id,t.tempo_carregamento_minutos,t.tempo_setup_minutos
-            FROM veiculo_rotas_MBEscala vr JOIN rotas_MBEscala r ON r.id=vr.id_rota AND r.sigla_cd=? AND r.situacao='Ativa'
-            JOIN veiculos_MBEscala v ON v.id=vr.id_veiculo AND v.sigla_cd=r.sigla_cd AND v.status='Disponivel'
-            JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            FROM veiculo_rotas_mbescala vr JOIN rotas_mbescala r ON r.id=vr.id_rota AND r.sigla_cd=? AND r.situacao='Ativa'
+            JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=r.sigla_cd AND v.status='Disponivel'
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             ORDER BY vr.id_rota, vr.prioridade, v.id", [$this->cd]);
-        $ajudantes = $this->ler("SELECT id FROM ajudantes_MBEscala WHERE sigla_cd=? AND TRIM(identificacao)<>'' AND TRIM(empresa)<>'' ORDER BY id",
+        $ajudantes = $this->ler("SELECT id FROM ajudantes_mbescala WHERE sigla_cd=? AND TRIM(identificacao)<>'' AND TRIM(empresa)<>'' ORDER BY id",
             [$this->cd]);
 
         $repoIdentidade = new IdentidadeMotoristaRepositorio($this->db);
@@ -549,12 +549,12 @@ final class PlanoFolgasCenario
 
         $ocorrencias = $this->ler("SELECT o.id_motorista,o.data,o.tipo,o.hora_inicio,o.hora_fim,o.starts_at,o.ends_at,
                 (BINARY o.observacao=BINARY 'Antecipacao_Automatica_6Dias') AS dsr_legado
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id=o.id_motorista AND m.sigla_cd=?
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id=o.id_motorista AND m.sigla_cd=?
             WHERE o.tipo<>'Plantao' AND (o.data BETWEEN ? AND ? OR (o.starts_at < ? AND o.ends_at > ?)) ORDER BY o.id",
             [$this->cd, $inicioHistorico, $fimJanela->modify('+5 days')->format('Y-m-d'), $fimDia, $inicioDia]);
 
-        $pausas = $this->ler("SELECT p.id_veiculo,p.data_inicio,p.data_fim FROM veiculos_paradas_MBEscala p
-            JOIN veiculos_MBEscala v ON v.id=p.id_veiculo AND v.sigla_cd=?
+        $pausas = $this->ler("SELECT p.id_veiculo,p.data_inicio,p.data_fim FROM veiculos_paradas_mbescala p
+            JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=?
             WHERE p.data_inicio < ? AND p.data_fim > ? ORDER BY p.id",
             [$this->cd, $fimJanela->modify('+2 days')->format('Y-m-d'), $inicio->modify('-1 day')->format('Y-m-d')]);
 
@@ -564,12 +564,12 @@ final class PlanoFolgasCenario
         $ocupacoes = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_veiculo,e.id_ajudante,
                 r.sigla_cd,m.id AS motorista_cd,v.sigla_cd AS cd_veiculo,a.id AS ajudante_cd,
                 $inicioSql AS inicio, $cargaSql AS inicio_frota, $fimSql AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-            FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=?
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id=e.id_ajudante AND a.sigla_cd=?
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id=e.id_ajudante AND a.sigla_cd=?
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.status_escala<>'Cancelada' AND (m.id IS NOT NULL OR v.sigla_cd=? OR a.id IS NOT NULL OR (r.sigla_cd=? AND e.data_escala BETWEEN ? AND ?))
               AND $cargaSql < ? AND $fimSql > ? ORDER BY e.id",
             [$this->cd, $this->cd, $this->cd, $this->cd, $inicio->format('Y-m-d'), $fimJanela->format('Y-m-d'),
@@ -583,7 +583,7 @@ final class PlanoFolgasCenario
             $marks = implode(',', array_fill(0, count($outrosIds), '?'));
             $ocExtras = $this->ler("SELECT ? AS id_motorista, o.data, o.tipo, o.hora_inicio, o.hora_fim, o.starts_at, o.ends_at,
                     (BINARY o.observacao=BINARY 'Antecipacao_Automatica_6Dias') AS dsr_legado
-                FROM ocorrencias_MBEscala o
+                FROM ocorrencias_mbescala o
                 WHERE o.id_motorista IN ($marks) AND o.tipo<>'Plantao'
                   AND (o.data BETWEEN ? AND ? OR (o.starts_at < ? AND o.ends_at > ?)) ORDER BY o.id",
                 [$idLocal, ...$outrosIds, $inicioHistorico, $fimJanela->modify('+5 days')->format('Y-m-d'), $fimDia, $inicioDia]);
@@ -592,10 +592,10 @@ final class PlanoFolgasCenario
             $escExtras = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,? AS id_motorista,e.id_veiculo,e.id_ajudante,
                     r.sigla_cd,NULL AS motorista_cd,v.sigla_cd AS cd_veiculo,NULL AS ajudante_cd,
                     $inicioSql AS inicio, $cargaSql AS inicio_frota, $fimSql AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-                FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-                LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo
-                LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-                LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+                FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+                LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
+                LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+                LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
                 WHERE e.status_escala<>'Cancelada' AND e.id_motorista IN ($marks)
                   AND $cargaSql < ? AND $fimSql > ? ORDER BY e.id",
                 [$idLocal, ...$outrosIds, $fimJanela->modify('+8 days')->format('Y-m-d'), $inicioHistorico]);
@@ -620,23 +620,23 @@ final class PlanoFolgasCenario
         $fimDia = $dia->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
         $inicioHistorico = $dia->modify('-28 days')->format('Y-m-d');
         $motoristas = $this->ler("SELECT id,grupo,grupos_adicionais,dia_folga_semanal,folga_ref_data
-            FROM motoristas_MBEscala WHERE sigla_cd=? AND status='Disponivel'
+            FROM motoristas_mbescala WHERE sigla_cd=? AND status='Disponivel'
               AND grupo NOT IN ('Inspecao','Inspeção','Treinamento Truck','Treinamento Carreta') ORDER BY id", [$this->cd]);
         $motoristas=(new FolgasPlanejadasRepositorio($this->db,$this->cd))->anexar($motoristas);
         $veiculos = $this->ler("SELECT vr.id_rota,v.id,t.tempo_carregamento_minutos,t.tempo_setup_minutos
-            FROM veiculo_rotas_MBEscala vr JOIN rotas_MBEscala r ON r.id=vr.id_rota AND r.sigla_cd=? AND r.situacao='Ativa'
-            JOIN veiculos_MBEscala v ON v.id=vr.id_veiculo AND v.sigla_cd=r.sigla_cd AND v.status='Disponivel'
-            JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            FROM veiculo_rotas_mbescala vr JOIN rotas_mbescala r ON r.id=vr.id_rota AND r.sigla_cd=? AND r.situacao='Ativa'
+            JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=r.sigla_cd AND v.status='Disponivel'
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             ORDER BY vr.id_rota, vr.prioridade, v.id", [$this->cd]);
-        $ajudantes = $this->ler("SELECT id FROM ajudantes_MBEscala WHERE sigla_cd=? AND TRIM(identificacao)<>'' AND TRIM(empresa)<>'' ORDER BY id",
+        $ajudantes = $this->ler("SELECT id FROM ajudantes_mbescala WHERE sigla_cd=? AND TRIM(identificacao)<>'' AND TRIM(empresa)<>'' ORDER BY id",
             [$this->cd]);
         $ocorrencias = $this->ler("SELECT o.id_motorista,o.data,o.tipo,o.hora_inicio,o.hora_fim,o.starts_at,o.ends_at,
                 (BINARY o.observacao=BINARY 'Antecipacao_Automatica_6Dias') AS dsr_legado
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id=o.id_motorista AND m.sigla_cd=?
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id=o.id_motorista AND m.sigla_cd=?
             WHERE o.tipo<>'Plantao' AND (o.data BETWEEN ? AND ? OR (o.starts_at < ? AND o.ends_at > ?)) ORDER BY o.id",
             [$this->cd, $inicioHistorico, $dia->modify('+5 days')->format('Y-m-d'), $fimDia, $inicioDia]);
-        $pausas = $this->ler("SELECT p.id_veiculo,p.data_inicio,p.data_fim FROM veiculos_paradas_MBEscala p
-            JOIN veiculos_MBEscala v ON v.id=p.id_veiculo AND v.sigla_cd=?
+        $pausas = $this->ler("SELECT p.id_veiculo,p.data_inicio,p.data_fim FROM veiculos_paradas_mbescala p
+            JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=?
             WHERE p.data_inicio < ? AND p.data_fim > ? ORDER BY p.id",
             [$this->cd, $dia->modify('+2 days')->format('Y-m-d'), $dia->modify('-1 day')->format('Y-m-d')]);
 
@@ -646,12 +646,12 @@ final class PlanoFolgasCenario
         $ocupacoes = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_veiculo,e.id_ajudante,
                 r.sigla_cd,m.id AS motorista_cd,v.sigla_cd AS cd_veiculo,a.id AS ajudante_cd,
                 $inicio AS inicio, $carga AS inicio_frota, $fim AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-            FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=?
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id=e.id_ajudante AND a.sigla_cd=?
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id=e.id_ajudante AND a.sigla_cd=?
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.status_escala<>'Cancelada' AND (m.id IS NOT NULL OR v.sigla_cd=? OR a.id IS NOT NULL OR (r.sigla_cd=? AND e.data_escala=?))
               AND $carga < ? AND $fim > ? ORDER BY e.id",
             [$this->cd,$this->cd,$this->cd,$this->cd,$id,$dia->modify('+8 days')->format('Y-m-d'),$inicioHistorico]);

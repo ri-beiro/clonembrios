@@ -17,6 +17,11 @@ $allowedOrigins = array_values(array_unique(array_filter([
     'http://127.0.0.1'
 ])));
 $httpOrigin = isset($_SERVER['HTTP_ORIGIN']) ? rtrim($_SERVER['HTTP_ORIGIN'], '/') : '';
+// Mesma origem (ex.: o próprio domínio *.vercel.app do ambiente de teste) é sempre permitida.
+$hostAtual = $_SERVER['HTTP_X_FORWARDED_HOST'] ?? $_SERVER['HTTP_HOST'] ?? '';
+if ($httpOrigin !== '' && $hostAtual !== '' && strcasecmp((string) parse_url($httpOrigin, PHP_URL_HOST) . (parse_url($httpOrigin, PHP_URL_PORT) ? ':' . parse_url($httpOrigin, PHP_URL_PORT) : ''), $hostAtual) === 0) {
+    $allowedOrigins[] = $httpOrigin;
+}
 
 // Never reflect an untrusted origin. Requests without Origin are normal for same-origin calls.
 if ($httpOrigin !== '') {
@@ -158,7 +163,7 @@ try {
             }
             if ($action === 'motoristas_mensal') {
                 $stmt = mbAccessDb()->prepare('SELECT id, nome, grupo, dia_folga_semanal, status, posicao_fila
-                    FROM motoristas_MBEscala WHERE sigla_cd = ? ORDER BY posicao_fila, nome, id');
+                    FROM motoristas_mbescala WHERE sigla_cd = ? ORDER BY posicao_fila, nome, id');
                 $stmt->execute([$sigla_cd]);
                 echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC), JSON_UNESCAPED_UNICODE);
                 break;
@@ -260,8 +265,8 @@ try {
         case 'veiculos':
             if ($action === 'rotasDisponiveis' || $action === 'tiposDisponiveis') {
                 $sql = $action === 'rotasDisponiveis'
-                    ? 'SELECT id FROM rotas_MBEscala WHERE sigla_cd = ? ORDER BY id'
-                    : 'SELECT id, descricao FROM tipos_veiculo_MBEscala WHERE sigla_cd = ? ORDER BY descricao, id';
+                    ? 'SELECT id FROM rotas_mbescala WHERE sigla_cd = ? ORDER BY id'
+                    : 'SELECT id, descricao FROM tipos_veiculo_mbescala WHERE sigla_cd = ? ORDER BY descricao, id';
                 $stmt = mbAccessDb()->prepare($sql);
                 $stmt->execute([$sigla_cd]);
                 echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC), JSON_UNESCAPED_UNICODE);

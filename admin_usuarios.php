@@ -101,7 +101,7 @@ if ($method === 'POST') {
     }
 }
 
-$usuarios_MBEscala = [];
+$usuarios_mbescala = [];
 $editando = null;
 $groups = [
     'operacao' => 'Operação', 'frota' => 'Frota', 'lojas' => 'Cadastros · Lojas',
@@ -110,19 +110,19 @@ $groups = [
 if ($schemaReady) {
     try {
         $porPagina = 25;
-        $totalUsuarios = (int) $pdo->query('SELECT COUNT(*) FROM usuarios_MBEscala')->fetchColumn();
+        $totalUsuarios = (int) $pdo->query('SELECT COUNT(*) FROM usuarios_mbescala')->fetchColumn();
         $totalPaginas = max(1, (int) ceil($totalUsuarios / $porPagina));
         $pagina = min($paginaPedida, $totalPaginas);
         $urlLista = 'admin_usuarios.php' . ($pagina > 1 ? '?pagina=' . $pagina : '');
         $offsetUsuarios = ($pagina - 1) * $porPagina;
         $consulta = $pdo->prepare("SELECT u.id, u.username, u.sigla_cd, u.perfil_acesso, u.is_superadmin, u.created_at,
-            (SELECT COUNT(*) FROM usuario_menu_permissoes_MBEscala p WHERE p.id_usuario=u.id) AS total_permissoes,
-            EXISTS(SELECT 1 FROM usuario_menu_permissoes_MBEscala p WHERE p.id_usuario=u.id AND p.origem='bootstrap_legado') AS legado
-            FROM usuarios_MBEscala u ORDER BY u.sigla_cd, u.username, u.id LIMIT ? OFFSET ?");
+            (SELECT COUNT(*) FROM usuario_menu_permissoes_mbescala p WHERE p.id_usuario=u.id) AS total_permissoes,
+            EXISTS(SELECT 1 FROM usuario_menu_permissoes_mbescala p WHERE p.id_usuario=u.id AND p.origem='bootstrap_legado') AS legado
+            FROM usuarios_mbescala u ORDER BY u.sigla_cd, u.username, u.id LIMIT ? OFFSET ?");
         $consulta->bindValue(1, $porPagina, PDO::PARAM_INT);
         $consulta->bindValue(2, $offsetUsuarios, PDO::PARAM_INT);
         $consulta->execute();
-        $usuarios_MBEscala = $consulta->fetchAll(PDO::FETCH_ASSOC);
+        $usuarios_mbescala = $consulta->fetchAll(PDO::FETCH_ASSOC);
         $editId = filter_var($_GET['editar'] ?? ($method === 'POST' && $acao === 'salvar' ? $id : ''), FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1]]);
         if ($editId !== false) {

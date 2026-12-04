@@ -38,12 +38,12 @@ final class ExcecoesLoteIntegrado
         $marca = self::condicaoAuditoria('a', 'o.id', 'o.id_motorista');
         $eventos = $this->ler("SELECT o.id AS id_evento, o.id_motorista, o.data, o.tipo, o.starts_at, o.ends_at, m.nome AS motorista,
             COUNT(r.id) AS viagens_afetadas
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id = o.id_motorista AND m.sigla_cd = ?
-            LEFT JOIN escalas_MBEscala e ON
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id = o.id_motorista AND m.sigla_cd = ?
+            LEFT JOIN escalas_mbescala e ON
                 (e.id_motorista = m.id AND e.data_escala BETWEEN o.data AND COALESCE(DATE(o.ends_at), ?) AND COALESCE(e.status_escala, '') <> 'Cancelada')
                 OR (e.id_motorista IS NULL AND e.status_escala = 'Extra Pendente' AND e.data_escala <= COALESCE(DATE(o.ends_at), o.data)
-                    AND EXISTS (SELECT 1 FROM escalas_auditoria_MBEscala a WHERE $marca))
-            LEFT JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = m.sigla_cd
+                    AND EXISTS (SELECT 1 FROM escalas_auditoria_mbescala a WHERE $marca))
+            LEFT JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = m.sigla_cd
             WHERE o.data BETWEEN ? AND ? AND o.tipo IN ($marks)
             GROUP BY o.id, o.id_motorista, o.data, o.tipo, o.starts_at, o.ends_at, m.nome ORDER BY o.id",
             [$this->cd, $fimBusca, $dia, $fimBusca, ...$tiposSql]);
@@ -56,12 +56,12 @@ final class ExcecoesLoteIntegrado
         $saida = OcupacaoVeiculo::saidaSql();
         $fim = OcupacaoVeiculo::fimOperacionalSql($this->db);
         $eventos = $this->ler("SELECT o.id AS id_evento,o.id_motorista,o.data,o.tipo,o.hora_inicio,o.hora_fim,m.nome AS motorista,
-            (SELECT COUNT(*) FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=m.sigla_cd
+            (SELECT COUNT(*) FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=m.sigla_cd
              WHERE e.data_escala <= o.data AND $saida < TIMESTAMP(o.data,o.hora_fim) AND $fim > TIMESTAMP(o.data,o.hora_inicio)
                AND ((e.id_motorista=m.id AND e.status_escala <> 'Cancelada')
                  OR (e.id_motorista IS NULL AND e.status_escala='Extra Pendente'
-                     AND EXISTS (SELECT 1 FROM escalas_auditoria_MBEscala a WHERE $marca)))) AS viagens_afetadas
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id=o.id_motorista AND m.sigla_cd=?
+                     AND EXISTS (SELECT 1 FROM escalas_auditoria_mbescala a WHERE $marca)))) AS viagens_afetadas
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id=o.id_motorista AND m.sigla_cd=?
             WHERE o.data=? AND o.tipo='Declaracao_Horas' AND o.hora_inicio >= '00:00:00'
               AND o.hora_fim <= '23:59:59' AND o.hora_inicio < o.hora_fim
             ORDER BY o.id", [$this->cd, $dia]);
@@ -81,7 +81,7 @@ final class ExcecoesLoteIntegrado
         }
         $motivo = trim($motivo);
         return $this->transacao(function () use ($idEvento, $token, $motivo, $ator, $opcoes): array {
-            $confirmados = $this->ler('SELECT id_escala,id_usuario,motivo,alternativa FROM replanejamento_excecoes_MBEscala
+            $confirmados = $this->ler('SELECT id_escala,id_usuario,motivo,alternativa FROM replanejamento_excecoes_mbescala
                 WHERE sigla_cd = ? AND token = ? AND evento IN (?,?) ORDER BY id_escala FOR UPDATE',
                 [$this->cd, $token, self::EVENTO_RECIBO, self::DECLARACAO_RECIBO]);
             if ($confirmados) {
@@ -101,7 +101,7 @@ final class ExcecoesLoteIntegrado
             if (!$previa['publicavel'] || !hash_equals($previa['token'], $token)) {
                 throw new DomainException('A proposta mudou ou continua inviável. Refaça a prévia.', 409);
             }
-            $insert = $this->db->prepare('INSERT INTO replanejamento_excecoes_MBEscala
+            $insert = $this->db->prepare('INSERT INTO replanejamento_excecoes_mbescala
                 (sigla_cd,id_escala,token,evento,id_usuario,motivo,antes,alternativa,confirmado_em)
                 VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP())');
             $recibos = [];
@@ -117,7 +117,7 @@ final class ExcecoesLoteIntegrado
                     }
                 } else {
                     // Viabilidade parcial: viagem sem substituto compatível permanece Extra Pendente sem alterar malha
-                    $stmtPend = $this->db->prepare("UPDATE escalas_MBEscala SET id_motorista = NULL, status_escala = 'Extra Pendente' WHERE id = ?");
+                    $stmtPend = $this->db->prepare("UPDATE escalas_mbescala SET id_motorista = NULL, status_escala = 'Extra Pendente' WHERE id = ?");
                     $stmtPend->execute([$id]);
                     $this->engine->registrarAuditoria(
                         $id,
@@ -155,7 +155,7 @@ final class ExcecoesLoteIntegrado
         $tiposPermitidos = [...self::TIPOS_MULTIDIA, 'Declaracao_Horas'];
         $marksTipos = implode(',', array_fill(0, count($tiposPermitidos), '?'));
         $evento = $this->ler("SELECT o.id, o.id_motorista, o.data, o.tipo, o.hora_inicio, o.hora_fim, o.starts_at, o.ends_at
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id = o.id_motorista AND m.sigla_cd = ?
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id = o.id_motorista AND m.sigla_cd = ?
             WHERE o.id = ? AND o.tipo IN ($marksTipos) FOR UPDATE", [$this->cd, $idEvento, ...$tiposPermitidos])[0] ?? null;
         if (!$evento) throw new OutOfBoundsException('Ocorrência não encontrada neste CD.');
 
@@ -203,7 +203,7 @@ final class ExcecoesLoteIntegrado
             }
             if ($aposEscala > 0) {
                 $jaReplanejadas = $this->ler(
-                    'SELECT id_escala, alternativa FROM replanejamento_excecoes_MBEscala WHERE sigla_cd = ? AND id_escala <= ?',
+                    'SELECT id_escala, alternativa FROM replanejamento_excecoes_mbescala WHERE sigla_cd = ? AND id_escala <= ?',
                     [$this->cd, $aposEscala]
                 );
                 $idsContados = array_fill_keys(array_map('intval', $idsAtuais), true);
@@ -244,7 +244,7 @@ final class ExcecoesLoteIntegrado
         $viagens = $candidatos = $impedimentos = [];
         if ($limite) $impedimentos[] = 'A ocorrência excede oito viagens. Nenhuma parte do lote será aplicada.';
         if (!$afetados) $impedimentos[] = 'Não há viagens vinculadas ao motorista no intervalo da ocorrência.';
-        $motoristas = $limite ? [] : $this->ler("SELECT id,nome FROM motoristas_MBEscala
+        $motoristas = $limite ? [] : $this->ler("SELECT id,nome FROM motoristas_mbescala
             WHERE sigla_cd = ? AND id <> ? AND status = 'Disponivel' ORDER BY posicao_fila, id LIMIT " . (self::LIMITE_MOTORISTAS + 1) . ' FOR UPDATE',
             [$this->cd, $evento['id_motorista']]);
         $buscaLimitada = count($motoristas) > self::LIMITE_MOTORISTAS;
@@ -437,15 +437,15 @@ final class ExcecoesLoteIntegrado
                 r.id AS rota,r.is_pernoite,r.is_restrito,r.grupo_exigido,r.situacao,SHA2(COALESCE(r.paradas_json,''),256) AS hash_paradas,
                 t.id AS tipo_veiculo,t.tempo_carregamento_minutos AS carregamento,t.tempo_setup_minutos AS setup,
                 aa.id AS auditoria_atestado, aa.id_veiculo_para AS veiculo_auditado,
-                (SELECT MAX(al.id) FROM escalas_auditoria_MBEscala al WHERE al.id_escala = e.id) AS ultima_auditoria
-            FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
-            JOIN motoristas_MBEscala m ON m.id = ? AND m.sigla_cd = ?
-            LEFT JOIN escalas_auditoria_MBEscala aa ON aa.id = (
-                SELECT MAX(a0.id) FROM escalas_auditoria_MBEscala a0 WHERE $marca)
-            LEFT JOIN veiculos_MBEscala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = v.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala = e.id
+                (SELECT MAX(al.id) FROM escalas_auditoria_mbescala al WHERE al.id_escala = e.id) AS ultima_auditoria
+            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+            JOIN motoristas_mbescala m ON m.id = ? AND m.sigla_cd = ?
+            LEFT JOIN escalas_auditoria_mbescala aa ON aa.id = (
+                SELECT MAX(a0.id) FROM escalas_auditoria_mbescala a0 WHERE $marca)
+            LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = v.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala = e.id
             WHERE ((e.id_motorista = m.id AND COALESCE(e.status_escala, '') <> 'Cancelada'
                 AND ((e.data_escala BETWEEN ? AND ?) OR (e.data_escala < ? AND $fim > ?)))
                 OR (e.id_motorista IS NULL AND e.status_escala = 'Extra Pendente' AND e.data_escala <= ?

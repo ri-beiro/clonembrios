@@ -428,7 +428,7 @@ function ensureEnumValue(PDO $db, string $table, string $column, string $value):
 
 function assertNoDuplicateOccurrenceKeys(PDO $db): void
 {
-    $stmt = $db->query('SELECT id_motorista, data, tipo, COUNT(*) AS row_count FROM `ocorrencias_MBEscala` GROUP BY id_motorista, data, tipo HAVING COUNT(*) > 1 LIMIT 1');
+    $stmt = $db->query('SELECT id_motorista, data, tipo, COUNT(*) AS row_count FROM `ocorrencias_mbescala` GROUP BY id_motorista, data, tipo HAVING COUNT(*) > 1 LIMIT 1');
     $duplicate = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($duplicate) {
         throw new RuntimeException('Cannot create uq_motorista_data_tipo: duplicate legacy occurrence key detected. No old index was removed.');
@@ -437,7 +437,7 @@ function assertNoDuplicateOccurrenceKeys(PDO $db): void
 
 function assertNoOrphanAssistantReferences(PDO $db): void
 {
-    $stmt = $db->query('SELECT COUNT(*) FROM `escalas_MBEscala` e LEFT JOIN `ajudantes_MBEscala` a ON a.id = e.id_ajudante WHERE e.id_ajudante IS NOT NULL AND a.id IS NULL');
+    $stmt = $db->query('SELECT COUNT(*) FROM `escalas_mbescala` e LEFT JOIN `ajudantes_mbescala` a ON a.id = e.id_ajudante WHERE e.id_ajudante IS NOT NULL AND a.id IS NULL');
     if ((int) $stmt->fetchColumn() > 0) {
         throw new RuntimeException('Cannot create fk_escalas_ajudante: orphan id_ajudante values detected.');
     }
@@ -449,35 +449,35 @@ function runMigration(PDO $db): void
 
     // Phase 22 preflight: no migration bookkeeping table or DDL is created until
     // all existing base structures that can make later DDL destructive are safe.
-    foreach (['configuracoes_cd_MBEscala', 'escalas_MBEscala', 'ocorrencias_MBEscala', 'escalas_auditoria_MBEscala', 'usuarios_MBEscala'] as $table) {
+    foreach (['configuracoes_cd_mbescala', 'escalas_mbescala', 'ocorrencias_mbescala', 'escalas_auditoria_mbescala', 'usuarios_mbescala'] as $table) {
         assertTable($db, $table);
         requireTableContract($db, $table);
     }
     foreach (['id_ajudante', 'atraso_minutos'] as $column) {
-        $info = columnInfo($db, 'escalas_MBEscala', $column);
+        $info = columnInfo($db, 'escalas_mbescala', $column);
         if ($info !== null && (stripos((string) $info['COLUMN_TYPE'], 'int') !== 0 || $info['IS_NULLABLE'] !== 'YES')) {
-            throw new RuntimeException("Incompatible existing column escalas_MBEscala.{$column}; refusing implicit conversion.");
+            throw new RuntimeException("Incompatible existing column escalas_mbescala.{$column}; refusing implicit conversion.");
         }
     }
     foreach (['starts_at', 'ends_at'] as $column) {
-        $info = columnInfo($db, 'ocorrencias_MBEscala', $column);
+        $info = columnInfo($db, 'ocorrencias_mbescala', $column);
         if ($info !== null && (strcasecmp((string) $info['COLUMN_TYPE'], 'datetime') !== 0 || $info['IS_NULLABLE'] !== 'YES')) {
-            throw new RuntimeException("Incompatible existing column ocorrencias_MBEscala.{$column}; expected DATETIME NULL.");
+            throw new RuntimeException("Incompatible existing column ocorrencias_mbescala.{$column}; expected DATETIME NULL.");
         }
     }
-    $auditUser = columnInfo($db, 'escalas_auditoria_MBEscala', 'id_usuario');
+    $auditUser = columnInfo($db, 'escalas_auditoria_mbescala', 'id_usuario');
     if ($auditUser === null || !isCompatibleAuditUserColumn($auditUser)) {
-        throw new RuntimeException('Incompatible escalas_auditoria_MBEscala.id_usuario; expected signed INT NULL with NULL default and compatible indexing.');
+        throw new RuntimeException('Incompatible escalas_auditoria_mbescala.id_usuario; expected signed INT NULL with NULL default and compatible indexing.');
     }
-    foreach (foreignKeysForColumn($db, 'escalas_auditoria_MBEscala', 'id_usuario') as $auditForeignKey) {
-        if ($auditForeignKey['REFERENCED_TABLE_NAME'] !== 'usuarios_MBEscala' || $auditForeignKey['REFERENCED_COLUMN_NAME'] !== 'id') {
-            throw new RuntimeException('Incompatible foreign key on escalas_auditoria_MBEscala.id_usuario; refusing implicit replacement.');
+    foreach (foreignKeysForColumn($db, 'escalas_auditoria_mbescala', 'id_usuario') as $auditForeignKey) {
+        if ($auditForeignKey['REFERENCED_TABLE_NAME'] !== 'usuarios_mbescala' || $auditForeignKey['REFERENCED_COLUMN_NAME'] !== 'id') {
+            throw new RuntimeException('Incompatible foreign key on escalas_auditoria_mbescala.id_usuario; refusing implicit replacement.');
         }
     }
     assertNoDuplicateOccurrenceKeys($db);
-    if (tableExists($db, 'schema_migrations_MBEscala')) {
-        requireTableContract($db, 'schema_migrations_MBEscala');
-        $check = $db->prepare('SELECT 1 FROM `schema_migrations_MBEscala` WHERE version = ?');
+    if (tableExists($db, 'schema_migrations_mbescala')) {
+        requireTableContract($db, 'schema_migrations_mbescala');
+        $check = $db->prepare('SELECT 1 FROM `schema_migrations_mbescala` WHERE version = ?');
         $check->execute([MIGRATION_VERSION]);
         if ($check->fetchColumn()) {
             echo "already_applied=" . MIGRATION_VERSION . PHP_EOL;
@@ -496,40 +496,40 @@ function runMigration(PDO $db): void
         'reserva_sexta' => 'INT NOT NULL DEFAULT 2',
         'reserva_sabado' => 'INT NOT NULL DEFAULT 2',
     ];
-    addColumnIfMissing($db, 'configuracoes_cd_MBEscala', 'max_domingos_trabalhados_mes', $configurationColumns['max_domingos_trabalhados_mes']);
+    addColumnIfMissing($db, 'configuracoes_cd_mbescala', 'max_domingos_trabalhados_mes', $configurationColumns['max_domingos_trabalhados_mes']);
     ensureReservationColumns(
         $db,
-        'configuracoes_cd_MBEscala',
+        'configuracoes_cd_mbescala',
         array_values(array_diff(array_keys($configurationColumns), ['max_domingos_trabalhados_mes']))
     );
-    requireCompatibleColumnDefault($db, 'configuracoes_cd_MBEscala', 'max_domingos_trabalhados_mes', 'int', 'NO', '3');
+    requireCompatibleColumnDefault($db, 'configuracoes_cd_mbescala', 'max_domingos_trabalhados_mes', 'int', 'NO', '3');
 
     // 2. Independent F05 table. The canonical contract is utf8mb4/InnoDB.
-    if (!tableExists($db, 'ajudantes_MBEscala')) {
-        $db->exec("CREATE TABLE `ajudantes_MBEscala` (id INT AUTO_INCREMENT PRIMARY KEY, identificacao VARCHAR(100) NOT NULL, empresa VARCHAR(150) NOT NULL, sigla_cd VARCHAR(10) NOT NULL DEFAULT 'CDFT', UNIQUE KEY uq_ajudante_identificacao_cd (identificacao, sigla_cd), INDEX idx_ajudante_cd (sigla_cd)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    if (!tableExists($db, 'ajudantes_mbescala')) {
+        $db->exec("CREATE TABLE `ajudantes_mbescala` (id INT AUTO_INCREMENT PRIMARY KEY, identificacao VARCHAR(100) NOT NULL, empresa VARCHAR(150) NOT NULL, sigla_cd VARCHAR(10) NOT NULL DEFAULT 'CDFT', UNIQUE KEY uq_ajudante_identificacao_cd (identificacao, sigla_cd), INDEX idx_ajudante_cd (sigla_cd)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
-    requireTableContract($db, 'ajudantes_MBEscala');
-    requireExactColumn($db, 'ajudantes_MBEscala', 'id', 'int', 'NO', null, true);
-    $assistantId = columnInfo($db, 'ajudantes_MBEscala', 'id');
+    requireTableContract($db, 'ajudantes_mbescala');
+    requireExactColumn($db, 'ajudantes_mbescala', 'id', 'int', 'NO', null, true);
+    $assistantId = columnInfo($db, 'ajudantes_mbescala', 'id');
     if ($assistantId === null || strtoupper((string) $assistantId['EXTRA']) !== 'AUTO_INCREMENT') {
-        throw new RuntimeException('Incompatible ajudantes_MBEscala.id; expected AUTO_INCREMENT.');
+        throw new RuntimeException('Incompatible ajudantes_mbescala.id; expected AUTO_INCREMENT.');
     }
-    requireExactColumn($db, 'ajudantes_MBEscala', 'identificacao', 'varchar(100)', 'NO');
-    requireExactColumn($db, 'ajudantes_MBEscala', 'empresa', 'varchar(150)', 'NO');
-    requireExactColumn($db, 'ajudantes_MBEscala', 'sigla_cd', 'varchar(10)', 'NO', 'CDFT');
-    if (!hasNamedIndexColumns($db, 'ajudantes_MBEscala', 'PRIMARY', ['id'], true) || !hasNamedIndexColumns($db, 'ajudantes_MBEscala', 'uq_ajudante_identificacao_cd', ['identificacao', 'sigla_cd'], true) || !hasNamedIndexColumns($db, 'ajudantes_MBEscala', 'idx_ajudante_cd', ['sigla_cd'])) {
-        throw new RuntimeException('Existing ajudantes_MBEscala does not satisfy the complete F05 key contract; refusing silent repair.');
+    requireExactColumn($db, 'ajudantes_mbescala', 'identificacao', 'varchar(100)', 'NO');
+    requireExactColumn($db, 'ajudantes_mbescala', 'empresa', 'varchar(150)', 'NO');
+    requireExactColumn($db, 'ajudantes_mbescala', 'sigla_cd', 'varchar(10)', 'NO', 'CDFT');
+    if (!hasNamedIndexColumns($db, 'ajudantes_mbescala', 'PRIMARY', ['id'], true) || !hasNamedIndexColumns($db, 'ajudantes_mbescala', 'uq_ajudante_identificacao_cd', ['identificacao', 'sigla_cd'], true) || !hasNamedIndexColumns($db, 'ajudantes_mbescala', 'idx_ajudante_cd', ['sigla_cd'])) {
+        throw new RuntimeException('Existing ajudantes_mbescala does not satisfy the complete F05 key contract; refusing silent repair.');
     }
 
     // 3. Additive E01/F05 columns, nullable/default-compatible with legacy data.
-    addColumnIfMissing($db, 'escalas_MBEscala', 'id_ajudante', 'INT NULL');
-    addColumnIfMissing($db, 'escalas_MBEscala', 'atraso_minutos', 'INT NULL DEFAULT 0');
-    addColumnIfMissing($db, 'ocorrencias_MBEscala', 'starts_at', "DATETIME NULL COMMENT 'E01 explicit interval timestamp'");
-    addColumnIfMissing($db, 'ocorrencias_MBEscala', 'ends_at', "DATETIME NULL COMMENT 'E01 explicit interval timestamp'");
-    requireCompatibleColumn($db, 'escalas_MBEscala', 'id_ajudante', 'int', 'YES');
-    requireCompatibleColumn($db, 'escalas_MBEscala', 'atraso_minutos', 'int', 'YES');
-    requireCompatibleColumn($db, 'ocorrencias_MBEscala', 'starts_at', 'datetime', 'YES');
-    requireCompatibleColumn($db, 'ocorrencias_MBEscala', 'ends_at', 'datetime', 'YES');
+    addColumnIfMissing($db, 'escalas_mbescala', 'id_ajudante', 'INT NULL');
+    addColumnIfMissing($db, 'escalas_mbescala', 'atraso_minutos', 'INT NULL DEFAULT 0');
+    addColumnIfMissing($db, 'ocorrencias_mbescala', 'starts_at', "DATETIME NULL COMMENT 'E01 explicit interval timestamp'");
+    addColumnIfMissing($db, 'ocorrencias_mbescala', 'ends_at', "DATETIME NULL COMMENT 'E01 explicit interval timestamp'");
+    requireCompatibleColumn($db, 'escalas_mbescala', 'id_ajudante', 'int', 'YES');
+    requireCompatibleColumn($db, 'escalas_mbescala', 'atraso_minutos', 'int', 'YES');
+    requireCompatibleColumn($db, 'ocorrencias_mbescala', 'starts_at', 'datetime', 'YES');
+    requireCompatibleColumn($db, 'ocorrencias_mbescala', 'ends_at', 'datetime', 'YES');
 
     // 4. Validate data before constraints/index changes.
     assertNoOrphanAssistantReferences($db);
@@ -537,53 +537,53 @@ function runMigration(PDO $db): void
 
     // 5. Indexes before foreign keys. Never drop the legacy unique until the
     // replacement has been proven by exact column order and uniqueness.
-    if (hasIndex($db, 'escalas_MBEscala', 'idx_motorista_data_status') && !hasIndexColumns($db, 'escalas_MBEscala', ['id_motorista', 'data_escala', 'status_escala'])) {
+    if (hasIndex($db, 'escalas_mbescala', 'idx_motorista_data_status') && !hasIndexColumns($db, 'escalas_mbescala', ['id_motorista', 'data_escala', 'status_escala'])) {
         throw new RuntimeException('Existing idx_motorista_data_status has incompatible columns.');
     }
-    if (!hasIndex($db, 'escalas_MBEscala', 'idx_motorista_data_status')) {
-        $db->exec('CREATE INDEX `idx_motorista_data_status` ON `escalas_MBEscala` (id_motorista, data_escala, status_escala)');
+    if (!hasIndex($db, 'escalas_mbescala', 'idx_motorista_data_status')) {
+        $db->exec('CREATE INDEX `idx_motorista_data_status` ON `escalas_mbescala` (id_motorista, data_escala, status_escala)');
     }
-    if (!hasIndexColumns($db, 'escalas_MBEscala', ['id_ajudante'])) {
-        $db->exec('CREATE INDEX `idx_escalas_ajudante` ON `escalas_MBEscala` (id_ajudante)');
+    if (!hasIndexColumns($db, 'escalas_mbescala', ['id_ajudante'])) {
+        $db->exec('CREATE INDEX `idx_escalas_ajudante` ON `escalas_mbescala` (id_ajudante)');
     }
-    if (hasIndex($db, 'ocorrencias_MBEscala', 'uq_motorista_data_tipo') && !hasIndexColumns($db, 'ocorrencias_MBEscala', ['id_motorista', 'data', 'tipo'], true)) {
+    if (hasIndex($db, 'ocorrencias_mbescala', 'uq_motorista_data_tipo') && !hasIndexColumns($db, 'ocorrencias_mbescala', ['id_motorista', 'data', 'tipo'], true)) {
         throw new RuntimeException('Existing uq_motorista_data_tipo has incompatible columns.');
     }
-    if (!hasIndex($db, 'ocorrencias_MBEscala', 'uq_motorista_data_tipo')) {
-        $db->exec('ALTER TABLE `ocorrencias_MBEscala` ADD UNIQUE KEY `uq_motorista_data_tipo` (id_motorista, data, tipo)');
+    if (!hasIndex($db, 'ocorrencias_mbescala', 'uq_motorista_data_tipo')) {
+        $db->exec('ALTER TABLE `ocorrencias_mbescala` ADD UNIQUE KEY `uq_motorista_data_tipo` (id_motorista, data, tipo)');
     }
-    if (hasIndex($db, 'ocorrencias_MBEscala', 'uq_motorista_data')) {
-        $db->exec('ALTER TABLE `ocorrencias_MBEscala` DROP INDEX `uq_motorista_data`');
+    if (hasIndex($db, 'ocorrencias_mbescala', 'uq_motorista_data')) {
+        $db->exec('ALTER TABLE `ocorrencias_mbescala` DROP INDEX `uq_motorista_data`');
     }
 
     // 6. Foreign key only after table and column exist and data is clean.
-    $assistantId = columnInfo($db, 'ajudantes_MBEscala', 'id');
-    $scaleAssistantId = columnInfo($db, 'escalas_MBEscala', 'id_ajudante');
+    $assistantId = columnInfo($db, 'ajudantes_mbescala', 'id');
+    $scaleAssistantId = columnInfo($db, 'escalas_mbescala', 'id_ajudante');
     if (!$assistantId || !$scaleAssistantId || $assistantId['COLUMN_TYPE'] !== $scaleAssistantId['COLUMN_TYPE']) {
-        throw new RuntimeException('escalas_MBEscala.id_ajudante and ajudantes_MBEscala.id have incompatible signedness/type.');
+        throw new RuntimeException('escalas_mbescala.id_ajudante and ajudantes_mbescala.id have incompatible signedness/type.');
     }
     assertNoOrphanAssistantReferences($db);
-    if (foreignKeyExists($db, 'escalas_MBEscala', 'fk_escalas_ajudante')) {
-        requireForeignKeyContract($db, 'escalas_MBEscala', 'fk_escalas_ajudante', 'id_ajudante', 'ajudantes_MBEscala', 'id');
+    if (foreignKeyExists($db, 'escalas_mbescala', 'fk_escalas_ajudante')) {
+        requireForeignKeyContract($db, 'escalas_mbescala', 'fk_escalas_ajudante', 'id_ajudante', 'ajudantes_mbescala', 'id');
     } else {
-        $db->exec('ALTER TABLE `escalas_MBEscala` ADD CONSTRAINT `fk_escalas_ajudante` FOREIGN KEY (id_ajudante) REFERENCES `ajudantes_MBEscala` (id) ON DELETE SET NULL');
+        $db->exec('ALTER TABLE `escalas_mbescala` ADD CONSTRAINT `fk_escalas_ajudante` FOREIGN KEY (id_ajudante) REFERENCES `ajudantes_mbescala` (id) ON DELETE SET NULL');
     }
 
     // 7. Compatibility changes already performed by autoUpdateDB, made explicit here.
-    ensureEnumValue($db, 'escalas_auditoria_MBEscala', 'acao', 'resolucao_forcada');
-    ensureEnumValue($db, 'usuarios_MBEscala', 'perfil_acesso', 'operador');
-    $auditUser = columnInfo($db, 'escalas_auditoria_MBEscala', 'id_usuario');
+    ensureEnumValue($db, 'escalas_auditoria_mbescala', 'acao', 'resolucao_forcada');
+    ensureEnumValue($db, 'usuarios_mbescala', 'perfil_acesso', 'operador');
+    $auditUser = columnInfo($db, 'escalas_auditoria_mbescala', 'id_usuario');
     if ($auditUser === null) {
-        throw new RuntimeException('Missing escalas_auditoria_MBEscala.id_usuario.');
+        throw new RuntimeException('Missing escalas_auditoria_mbescala.id_usuario.');
     }
     if ($auditUser['IS_NULLABLE'] !== 'YES') {
-        $db->exec('ALTER TABLE `escalas_auditoria_MBEscala` MODIFY COLUMN `id_usuario` INT NULL');
+        $db->exec('ALTER TABLE `escalas_auditoria_mbescala` MODIFY COLUMN `id_usuario` INT NULL');
     }
 
-    if (!tableExists($db, 'schema_migrations_MBEscala')) {
-        $db->exec("CREATE TABLE `schema_migrations_MBEscala` (version VARCHAR(100) NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    if (!tableExists($db, 'schema_migrations_mbescala')) {
+        $db->exec("CREATE TABLE `schema_migrations_mbescala` (version VARCHAR(100) NOT NULL PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     }
-    $insert = $db->prepare('INSERT INTO `schema_migrations_MBEscala` (version) VALUES (?)');
+    $insert = $db->prepare('INSERT INTO `schema_migrations_mbescala` (version) VALUES (?)');
     $insert->execute([MIGRATION_VERSION]);
     echo "applied=" . MIGRATION_VERSION . PHP_EOL;
 }

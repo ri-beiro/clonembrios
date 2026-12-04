@@ -193,16 +193,16 @@ function mbLoadUserAccess(PDO $pdo, int $id, ?string $activeCd = null): ?array
 {
     $columns = 'SELECT u.id, u.username, u.sigla_cd, u.perfil_acesso, u.is_superadmin';
     try {
-        $stmt = $pdo->prepare($columns . ', p.chave, c.legado_aplicado FROM usuarios_MBEscala u
-            LEFT JOIN usuario_menu_controle_MBEscala c ON c.id = 1
-            LEFT JOIN usuario_menu_permissoes_MBEscala p ON p.id_usuario = u.id AND c.legado_aplicado = 1
+        $stmt = $pdo->prepare($columns . ', p.chave, c.legado_aplicado FROM usuarios_mbescala u
+            LEFT JOIN usuario_menu_controle_mbescala c ON c.id = 1
+            LEFT JOIN usuario_menu_permissoes_mbescala p ON p.id_usuario = u.id AND c.legado_aplicado = 1
             WHERE u.id = ?');
         $stmt->execute([$id]);
     } catch (PDOException $e) {
         if (($e->errorInfo[1] ?? null) !== 1146) {
             throw $e;
         }
-        $stmt = $pdo->prepare($columns . ' FROM usuarios_MBEscala u WHERE u.id = ?');
+        $stmt = $pdo->prepare($columns . ' FROM usuarios_mbescala u WHERE u.id = ?');
         $stmt->execute([$id]);
     }
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);

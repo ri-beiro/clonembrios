@@ -40,7 +40,7 @@ final class ExcecoesIntegradas
         return $this->transacao(function () use ($id, $evento, $token, $alternativa, $motivo, $ator): array {
             // Resolver o CD e a identidade da viagem antes de consultar um recibo.
             $escala = $this->escala($id);
-            $recibo = $this->linhas('SELECT evento,id_usuario,motivo,alternativa FROM replanejamento_excecoes_MBEscala
+            $recibo = $this->linhas('SELECT evento,id_usuario,motivo,alternativa FROM replanejamento_excecoes_mbescala
                 WHERE sigla_cd=? AND id_escala=? AND token=? FOR UPDATE', [$this->cd,$id,$token])[0] ?? null;
             if ($recibo) {
                 $confirmada = json_decode($recibo['alternativa'], true, 512, JSON_THROW_ON_ERROR);
@@ -60,13 +60,13 @@ final class ExcecoesIntegradas
             if (($r['status'] ?? '') !== 'sucesso') {
                 throw new DomainException($r['msg'] ?? 'A alocação deixou de ser viável.');
             }
-            $this->db->prepare('INSERT INTO replanejamento_excecoes_MBEscala
+            $this->db->prepare('INSERT INTO replanejamento_excecoes_mbescala
                 (sigla_cd,id_escala,token,evento,id_usuario,motivo,antes,alternativa,confirmado_em)
                 VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([
                     $this->cd,$id,$token,$evento,$ator,$motivo,$this->json($previa['atual']),$this->json($opcao),
                 ]);
             // A mesma representação no MySQL é retornada no reenvio.
-            $gravada = $this->linhas('SELECT alternativa FROM replanejamento_excecoes_MBEscala
+            $gravada = $this->linhas('SELECT alternativa FROM replanejamento_excecoes_mbescala
                 WHERE sigla_cd=? AND id_escala=? AND token=?', [$this->cd,$id,$token])[0]['alternativa'];
             return $this->resposta(json_decode($gravada, true, 512, JSON_THROW_ON_ERROR), false);
         });
@@ -105,19 +105,19 @@ final class ExcecoesIntegradas
         $excluir = self::EVENTOS[$evento];
         $rota = $escala + ['horario_saida'=>$escala['hora'],'duracao_estimada_hs'=>$escala['duracao']];
         $dia = $escala['data_escala'];
-        $motoristas = $this->candidatos('SELECT id,nome FROM motoristas_MBEscala
+        $motoristas = $this->candidatos('SELECT id,nome FROM motoristas_mbescala
             WHERE sigla_cd=? AND status=\'Disponivel\' AND id<>? ORDER BY (id=?) DESC,posicao_fila,id',
             [$this->cd,$excluir==='motorista' ? (int)$escala['id_motorista'] : 0,$escala['id_motorista']],
             fn (array $m) => $this->engine->validarMotoristaDisponivel($m['id'],$rota,$dia,$id), $limite);
         $veiculos = $this->candidatos("SELECT v.id,v.placa AS nome,v.id_tipo_veiculo,t.tempo_carregamento_minutos,t.tempo_setup_minutos
-            FROM veiculo_rotas_MBEscala vr JOIN veiculos_MBEscala v ON v.id=vr.id_veiculo AND v.sigla_cd=?
-            JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            FROM veiculo_rotas_mbescala vr JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=?
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             WHERE vr.id_rota=? AND v.status='Disponivel' AND v.id<>?
             ORDER BY (v.id=?) DESC,(vr.prioridade='Primaria') DESC,v.id",
             [$this->cd,$escala['id_rota'],$excluir==='veiculo' ? (int)$escala['id_veiculo'] : 0,$escala['id_veiculo']],
             fn (array $v) => $this->engine->validarVeiculoDisponivel($v['id'],$rota,$dia,$escala['duracao'],$id), $limite);
         $ajudantes = MotoristaElegibilidade::exigeAjudante($rota) || $atual['ajudante'] !== null
-            ? $this->candidatos('SELECT id,identificacao AS nome FROM ajudantes_MBEscala WHERE sigla_cd=? AND id<>?
+            ? $this->candidatos('SELECT id,identificacao AS nome FROM ajudantes_mbescala WHERE sigla_cd=? AND id<>?
                 ORDER BY (id=?) DESC,id',
                 [$this->cd,$excluir==='ajudante' ? (int)$escala['id_ajudante'] : 0,$escala['id_ajudante']],
                 fn (array $a) => $this->engine->validarAjudanteDisponivel($a['id'],$rota,$dia,$id), $limite)
@@ -208,12 +208,12 @@ final class ExcecoesIntegradas
                 r.is_pernoite,r.is_restrito,r.grupo_exigido,r.situacao,
                 m.nome AS nome_motorista,v.placa AS nome_veiculo,a.identificacao AS nome_ajudante,
                 t.tempo_carregamento_minutos AS tempo_carregamento_atual,ar.id AS registro_atraso
-            FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-            LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
-            LEFT JOIN ajudantes_MBEscala a ON a.id=e.id_ajudante AND a.sigla_cd=r.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
+            LEFT JOIN ajudantes_mbescala a ON a.id=e.id_ajudante AND a.sigla_cd=r.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id=? FOR UPDATE', [$this->cd,$id])[0] ?? null;
         if (!$row) throw new OutOfBoundsException('Viagem não encontrada neste CD.');
         return $row;

@@ -187,8 +187,8 @@ class VeiculoAlocacaoController
                 COUNT(DISTINCT h.data_uso) AS dias_uso, MAX(h.data_uso) AS ultimo_uso,
                 AVG(h.consumo_combustivel) AS consumo_medio,
                 MIN(CASE WHEN h.manutencao_proxima_data >= ? THEN h.manutencao_proxima_data END) AS proxima_manutencao
-            FROM veiculos_MBEscala v
-            LEFT JOIN veiculo_historico_uso_MBEscala h ON h.id_veiculo=v.id
+            FROM veiculos_mbescala v
+            LEFT JOIN veiculo_historico_uso_mbescala h ON h.id_veiculo=v.id
             WHERE v.sigla_cd=? GROUP BY v.id ORDER BY km_total DESC, v.placa, v.id LIMIT ?");
         $stmt->bindValue(1, date('Y-m-d'));
         $stmt->bindValue(2, $this->sigla_cd);
@@ -201,8 +201,8 @@ class VeiculoAlocacaoController
     private function listarParadas(): void
     {
         $id = isset($_GET['id_veiculo']) ? FrotaRepositorio::inteiro($_GET['id_veiculo'], 'Veículo inválido.') : null;
-        $sql = "SELECT p.*, v.placa FROM veiculos_paradas_MBEscala p
-                JOIN veiculos_MBEscala v ON v.id=p.id_veiculo AND v.sigla_cd=?";
+        $sql = "SELECT p.*, v.placa FROM veiculos_paradas_mbescala p
+                JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=?";
         $params = [$this->sigla_cd];
         if ($id !== null) {
             $sql .= ' WHERE p.id_veiculo=?';
@@ -230,7 +230,7 @@ class VeiculoAlocacaoController
         $this->db->beginTransaction();
         $this->travarVeiculo($idVeiculo);
         $anterior = $id === null ? null : $this->paradaTravada($id, $idVeiculo);
-        $igual = $this->db->prepare('SELECT id FROM veiculos_paradas_MBEscala WHERE id_veiculo=?
+        $igual = $this->db->prepare('SELECT id FROM veiculos_paradas_mbescala WHERE id_veiculo=?
             AND tipo_parada=? AND data_inicio=? AND data_fim=? AND BINARY motivo <=> BINARY ?' . ($id === null ? '' : ' AND id=?') . ' ORDER BY id LIMIT 1 FOR UPDATE');
         $params = [$idVeiculo, $tipo, $inicioSql, $fimSql, $motivo];
         if ($id !== null) $params[] = $id;
@@ -254,12 +254,12 @@ class VeiculoAlocacaoController
             return;
         }
         if ($id === null) {
-            $stmt = $this->db->prepare('INSERT INTO veiculos_paradas_MBEscala (id_veiculo,tipo_parada,data_inicio,data_fim,motivo) VALUES (?,?,?,?,?)');
+            $stmt = $this->db->prepare('INSERT INTO veiculos_paradas_mbescala (id_veiculo,tipo_parada,data_inicio,data_fim,motivo) VALUES (?,?,?,?,?)');
             $stmt->execute([$idVeiculo, $tipo, $inicioSql, $fimSql, $motivo]);
             $id = (int)$this->db->lastInsertId();
             $acao = 'parada_criada';
         } else {
-            $stmt = $this->db->prepare('UPDATE veiculos_paradas_MBEscala SET tipo_parada=?,data_inicio=?,data_fim=?,motivo=? WHERE id=? AND id_veiculo=?');
+            $stmt = $this->db->prepare('UPDATE veiculos_paradas_mbescala SET tipo_parada=?,data_inicio=?,data_fim=?,motivo=? WHERE id=? AND id_veiculo=?');
             $stmt->execute([$tipo, $inicioSql, $fimSql, $motivo, $id, $idVeiculo]);
             $acao = 'parada_alterada';
         }
@@ -288,8 +288,8 @@ class VeiculoAlocacaoController
             $data = json_decode(file_get_contents('php://input'), true);
             $motivo = $this->motivo($data['motivo'] ?? null);
             if ($motivo === null) throw new InvalidArgumentException('Informe a justificativa para excluir a parada.');
-            $stmt = $this->db->prepare('SELECT p.id_veiculo FROM veiculos_paradas_MBEscala p
-                JOIN veiculos_MBEscala v ON v.id=p.id_veiculo AND v.sigla_cd=? WHERE p.id=?');
+            $stmt = $this->db->prepare('SELECT p.id_veiculo FROM veiculos_paradas_mbescala p
+                JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=? WHERE p.id=?');
             $stmt->execute([$this->sigla_cd, $id]);
             $idVeiculo = $stmt->fetchColumn();
             if ($idVeiculo === false) throw new OutOfBoundsException('Parada não encontrada neste CD.');
@@ -300,7 +300,7 @@ class VeiculoAlocacaoController
             if ($anterior['data_inicio'] <= date('Y-m-d H:i:s')) {
                 throw new DomainException('Paradas iniciadas são preservadas na trilha da frota.');
             }
-            $stmt = $this->db->prepare('DELETE FROM veiculos_paradas_MBEscala WHERE id=? AND id_veiculo=?');
+            $stmt = $this->db->prepare('DELETE FROM veiculos_paradas_mbescala WHERE id=? AND id_veiculo=?');
             $stmt->execute([$id, $idVeiculo]);
             $reavaliadas = $this->frota->impactos($idVeiculo, $anterior['data_inicio'], $anterior['data_fim']);
             $this->frota->auditar($idVeiculo, 'parada_excluida', $anterior, null, $motivo, $id);
@@ -314,14 +314,14 @@ class VeiculoAlocacaoController
 
     private function travarVeiculo(int $id): void
     {
-        $stmt = $this->db->prepare('SELECT id FROM veiculos_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+        $stmt = $this->db->prepare('SELECT id FROM veiculos_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
         $stmt->execute([$id, $this->sigla_cd]);
         if (!$stmt->fetchColumn()) throw new OutOfBoundsException('Veículo não encontrado neste CD.');
     }
 
     private function paradaTravada(int $id, int $idVeiculo): array
     {
-        $stmt = $this->db->prepare('SELECT * FROM veiculos_paradas_MBEscala WHERE id=? AND id_veiculo=? FOR UPDATE');
+        $stmt = $this->db->prepare('SELECT * FROM veiculos_paradas_mbescala WHERE id=? AND id_veiculo=? FOR UPDATE');
         $stmt->execute([$id, $idVeiculo]);
         $resultado = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$resultado) throw new OutOfBoundsException('Parada não encontrada neste CD.');

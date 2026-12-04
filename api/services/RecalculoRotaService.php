@@ -37,7 +37,7 @@ final class RecalculoRotaService {
             $rota = $this->buscarRota($idRota, true);
             // Mesmo padrão de bloqueio da Fase 2: primeiro rotas, depois cache.
             // Evita alterar a base de KM/minutos durante a confirmação.
-            $stmtLock = $this->conn->prepare('SELECT id FROM pegada_cache_MBEscala WHERE sigla_cd = ? FOR UPDATE');
+            $stmtLock = $this->conn->prepare('SELECT id FROM pegada_cache_mbescala WHERE sigla_cd = ? FOR UPDATE');
             $stmtLock->execute([$this->cd]);
             $proposta = $this->calcular($rota);
             $impacto = ProgramacaoRotaVinculos::contar($this->conn, $idRota, true);
@@ -52,7 +52,7 @@ final class RecalculoRotaService {
             // Campos intencionalmente preservados: dia_semana, grupo, situacao,
             // primeira/ultima_loja_data, paradas_json, overrides de escalas e motoristas.
             $stmt = $this->conn->prepare(
-                'UPDATE rotas_MBEscala SET '
+                'UPDATE rotas_mbescala SET '
                 . 'tempo_pegada_minutos = ?, tempo_pegada_decimal = ?, distancia_cd_loja1_km = ?, '
                 . 'horario_saida = ?, duracao_estimada_hs = ?, tempo_jornada_total_minutos = ?, '
                 . 'tempo_jornada_total_hm = ?, eh_pernoite_calculado = ?, is_pernoite = ?, '
@@ -88,7 +88,7 @@ final class RecalculoRotaService {
     }
 
     private function buscarRota(string $id, bool $lock): array {
-        $stmt = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ?'
+        $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?'
             . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$id, $this->cd]);
         $rota = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -267,7 +267,7 @@ final class RecalculoRotaService {
         }
         // Escalas futuras só exigem revisão quando a alteração afeta programação.
         // Ajustes cadastrais de KM ou textos não devem provocar replanejamento.
-        // Esta regra NÃO altera o motor de alocação nem grava em escalas_MBEscala.
+        // Esta regra NÃO altera o motor de alocação nem grava em escalas_mbescala.
         $camposOperacionais = [
             'horario_saida', 'duracao_estimada_hs', 'tempo_jornada_total_minutos',
             'tempo_pegada_minutos', 'is_pernoite', 'qtd_dias_rota'

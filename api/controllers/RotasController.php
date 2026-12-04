@@ -121,13 +121,13 @@ class RotasController {
 
     /** Recusa impactos sobre escalas futuras; bloquear durante o COMMIT. */
     private function validarMudancasImportacao(array $rotas, array $planos, bool $lock): void {
-        $stmtRota = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ?' . ($lock ? ' FOR UPDATE' : ''));
+        $stmtRota = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?' . ($lock ? ' FOR UPDATE' : ''));
         $stmtEscalas = $this->conn->prepare(
-            "SELECT id FROM escalas_MBEscala WHERE id_rota = ? AND data_escala >= CURDATE() "
+            "SELECT id FROM escalas_mbescala WHERE id_rota = ? AND data_escala >= CURDATE() "
             . "AND status_escala <> 'Cancelada' LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
         );
         $stmtHistorico = $this->conn->prepare(
-            "SELECT id FROM escalas_MBEscala WHERE id_rota = ? LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
+            "SELECT id FROM escalas_mbescala WHERE id_rota = ? LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
         );
         foreach ($rotas as $rota) {
             $id = (string)$rota['id'];
@@ -215,7 +215,7 @@ class RotasController {
         if ($method === 'GET') {
             if ($action === 'listar') {
                 $stmt = $this->conn->prepare(
-                    "SELECT * FROM rotas_MBEscala WHERE sigla_cd = ? ORDER BY FIELD(dia_semana, 'Domingo', 'Segunda-feira', 'Terca-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sabado'), horario_saida ASC, id ASC"
+                    "SELECT * FROM rotas_mbescala WHERE sigla_cd = ? ORDER BY FIELD(dia_semana, 'Domingo', 'Segunda-feira', 'Terca-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sabado'), horario_saida ASC, id ASC"
                 );
                 $stmt->execute([$this->sigla_cd]);
                 echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
@@ -264,7 +264,7 @@ class RotasController {
         } elseif ($method === 'POST') {
             if ($this->perfil !== 'admin') {
                 http_response_code(403);
-                echo json_encode(['status' => 'erro', 'msg' => 'Acesso negado. Perfil view não pode editar rotas_MBEscala.']);
+                echo json_encode(['status' => 'erro', 'msg' => 'Acesso negado. Perfil view não pode editar rotas_mbescala.']);
                 return;
             }
             if ($action === 'aplicar_offload_lote') {
@@ -355,15 +355,15 @@ class RotasController {
                 // Compatibilidade: Restrito é Carreta restrita (valor interno mantido).
                 // Nunca aceitar flag desligada para esse grupo, inclusive chamada direta à API.
                 if ($data['grupo_exigido'] === 'Restrito') $data['is_restrito'] = 1;
-                // Verifica existência — só aceita editar rotas_MBEscala do próprio CD
-                $chk = $this->conn->prepare("SELECT id FROM rotas_MBEscala WHERE id=? AND sigla_cd=?");
+                // Verifica existência — só aceita editar rotas_mbescala do próprio CD
+                $chk = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=? AND sigla_cd=?");
                 $chk->execute([$data['id'], $this->sigla_cd]);
                 $existe = $chk->rowCount() > 0;
 
-                // Verificar duplicata em outro CD é intencional (rotas_MBEscala são globalmente únicas por ID)
+                // Verificar duplicata em outro CD é intencional (rotas_mbescala são globalmente únicas por ID)
                 // Se não existe e não é edição, verifica se ID existe em qualquer CD
                 if (!$existe && (!isset($data['is_edit']) || !$data['is_edit'])) {
-                    $chkGlobal = $this->conn->prepare("SELECT id FROM rotas_MBEscala WHERE id=?");
+                    $chkGlobal = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=?");
                     $chkGlobal->execute([$data['id']]);
                     if ($chkGlobal->rowCount() > 0) {
                         http_response_code(409);
@@ -386,7 +386,7 @@ class RotasController {
                     // A edicao direta precisa da mesma protecao operacional do Excel.
                     // Cor pode ser corrigida sem mexer nas escalas; horarios, dia,
                     // duração, perfil, situação e pernoite exigem revisão quando já existem viagens.
-                    $stmtAtual = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ? LIMIT 1');
+                    $stmtAtual = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ? LIMIT 1');
                     $stmtAtual->execute([$data['id'], $this->sigla_cd]);
                     $rotaAtual = $stmtAtual->fetch(PDO::FETCH_ASSOC);
                     $camposOperacionais = ['grupo_exigido', 'dia_semana', 'situacao', 'horario_saida',
@@ -407,7 +407,7 @@ class RotasController {
                         if ($diferente) $mudancasOperacionais[] = $campo;
                     }
                     if (!$mudancasOperacionais) {
-                        $stmtCor = $this->conn->prepare('UPDATE rotas_MBEscala SET cor=? WHERE id=? AND sigla_cd=?');
+                        $stmtCor = $this->conn->prepare('UPDATE rotas_mbescala SET cor=? WHERE id=? AND sigla_cd=?');
                         $stmtCor->execute([$data['cor'], $data['id'], $this->sigla_cd]);
                         echo json_encode(['status' => 'sucesso', 'msg' => 'Rota atualizada']);
                         return;
@@ -415,7 +415,7 @@ class RotasController {
                     if ($mudancasOperacionais) {
                         $stmtFuturas = $this->conn->prepare(
                             "SELECT id, (data_escala >= CURDATE() AND status_escala <> 'Cancelada') AS futura_ativa
-                               FROM escalas_MBEscala WHERE id_rota = ? ORDER BY futura_ativa DESC, id LIMIT 1"
+                               FROM escalas_mbescala WHERE id_rota = ? ORDER BY futura_ativa DESC, id LIMIT 1"
                         );
                         $stmtFuturas->execute([$data['id']]);
                         $vinculo = $stmtFuturas->fetch(PDO::FETCH_ASSOC);
@@ -439,9 +439,9 @@ class RotasController {
                         "SELECT e.id, e.status_escala, e.id_ajudante,
                                 m.grupo, m.grupos_adicionais,
                                 a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa
-                           FROM escalas_MBEscala e
-                           INNER JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = ?
-                           LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
+                           FROM escalas_mbescala e
+                           INNER JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
+                           LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
                           WHERE e.id_rota = ? AND e.data_escala >= CURDATE()
                             AND e.status_escala NOT IN ('Cancelada', 'Extra Pendente')"
                     );
@@ -468,9 +468,9 @@ class RotasController {
                     }
                     // Revalida a ausência de vínculos na própria operação de escrita,
                     // evitando uma corrida entre a conferência e a edição.
-                    $sql  = "UPDATE rotas_MBEscala SET grupo_exigido=?, dia_semana=?, situacao=?, horario_saida=?, duracao_estimada_hs=?, cor=?, is_pernoite=?, is_restrito=?, tempo_jornada_total_minutos=?, tempo_jornada_total_hm=? WHERE id=? AND sigla_cd=?";
+                    $sql  = "UPDATE rotas_mbescala SET grupo_exigido=?, dia_semana=?, situacao=?, horario_saida=?, duracao_estimada_hs=?, cor=?, is_pernoite=?, is_restrito=?, tempo_jornada_total_minutos=?, tempo_jornada_total_hm=? WHERE id=? AND sigla_cd=?";
                     if ($mudancasOperacionais) {
-                        $sql .= " AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e WHERE e.id_rota = rotas_MBEscala.id)";
+                        $sql .= " AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e WHERE e.id_rota = rotas_mbescala.id)";
                     }
                     $stmt = $this->conn->prepare($sql);
                     $stmt->execute([
@@ -490,7 +490,7 @@ class RotasController {
                     }
                     echo json_encode(['status' => 'sucesso', 'msg' => 'Rota atualizada']);
                 } else {
-                    $sql  = "INSERT INTO rotas_MBEscala (id, grupo_exigido, dia_semana, situacao, horario_saida, duracao_estimada_hs, cor, is_pernoite, is_restrito, sigla_cd, tempo_jornada_total_minutos, tempo_jornada_total_hm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    $sql  = "INSERT INTO rotas_mbescala (id, grupo_exigido, dia_semana, situacao, horario_saida, duracao_estimada_hs, cor, is_pernoite, is_restrito, sigla_cd, tempo_jornada_total_minutos, tempo_jornada_total_hm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
                     $stmt = $this->conn->prepare($sql);
                     $stmt->execute([
                         $data['id'], $data['grupo_exigido'], $data['dia_semana'],
@@ -613,7 +613,7 @@ class RotasController {
                 // ou calculo e necessario para rotas que estao rigorosamente iguais.
                 $idsPlanilha = array_values(array_map(static fn($r) => (string)$r['id'], $rotasExcel));
                 $marks = implode(',', array_fill(0, count($idsPlanilha), '?'));
-                $stmtIds = $this->conn->prepare('SELECT id, sigla_cd FROM rotas_MBEscala WHERE id IN (' . $marks . ')');
+                $stmtIds = $this->conn->prepare('SELECT id, sigla_cd FROM rotas_mbescala WHERE id IN (' . $marks . ')');
                 $stmtIds->execute($idsPlanilha);
                 $idsExistentes = [];
                 while ($ex = $stmtIds->fetch(PDO::FETCH_ASSOC)) {
@@ -634,7 +634,7 @@ class RotasController {
                         return;
                     }
                 }
-                $stmtAtuais = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE sigla_cd = ? AND id IN (' . $marks . ')');
+                $stmtAtuais = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd = ? AND id IN (' . $marks . ')');
                 $stmtAtuais->execute(array_merge([$this->sigla_cd], $idsPlanilha));
                 $rotasAtuais = [];
                 while ($row = $stmtAtuais->fetch(PDO::FETCH_ASSOC)) $rotasAtuais[(string)$row['id']] = $row;
@@ -783,7 +783,7 @@ class RotasController {
                     // Trava e compara o estado da malha ao que o operador aprovou.
                     // Qualquer alteracao concorrente exige nova previa.
                     $stmtLockAtuais = $this->conn->prepare(
-                        'SELECT * FROM rotas_MBEscala WHERE sigla_cd = ? AND id IN (' . $marks . ') FOR UPDATE');
+                        'SELECT * FROM rotas_mbescala WHERE sigla_cd = ? AND id IN (' . $marks . ') FOR UPDATE');
                     $stmtLockAtuais->execute(array_merge([$this->sigla_cd], $idsPlanilha));
                     $atuaisFechadas = [];
                     while ($row = $stmtLockAtuais->fetch(PDO::FETCH_ASSOC)) {
@@ -811,23 +811,23 @@ class RotasController {
                     $rotasParaRecalcular = [];
                     $inalteradas = 0;
 
-                    $chk        = $this->conn->prepare("SELECT id FROM rotas_MBEscala WHERE id=? AND sigla_cd=?");
+                    $chk        = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=? AND sigla_cd=?");
                     // horario_saida sem padrão fixo — será calculado com base na pegada
-                    $stmtInsert = $this->conn->prepare("INSERT INTO rotas_MBEscala (id, grupo_exigido, dia_semana, situacao, horario_saida, duracao_estimada_hs, cor, is_pernoite, is_restrito, sigla_cd) VALUES (?, ?, ?, ?, '00:00:00', 0, '#3b82f6', 0, ?, ?)");
+                    $stmtInsert = $this->conn->prepare("INSERT INTO rotas_mbescala (id, grupo_exigido, dia_semana, situacao, horario_saida, duracao_estimada_hs, cor, is_pernoite, is_restrito, sigla_cd) VALUES (?, ?, ?, ?, '00:00:00', 0, '#3b82f6', 0, ?, ?)");
 
                     // Leitura apenas: a importação não pode transformar uma escala já
                     // atribuída em incompatível ao atualizar o grupo da rota.
                     require_once __DIR__ . '/../services/MotoristaElegibilidade.php';
                     $stmtPerfilAtual = $this->conn->prepare(
-                        'SELECT is_restrito FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ? LIMIT 1'
+                        'SELECT is_restrito FROM rotas_mbescala WHERE id = ? AND sigla_cd = ? LIMIT 1'
                     );
                     $stmtAlocados = $this->conn->prepare(
                         "SELECT e.id, e.status_escala, e.id_ajudante,
                                 m.grupo, m.grupos_adicionais,
                                 a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa
-                           FROM escalas_MBEscala e
-                           JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = ?
-                           LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
+                           FROM escalas_mbescala e
+                           JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
+                           LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
                           WHERE e.id_rota = ? AND e.data_escala >= CURDATE()
                             AND e.status_escala NOT IN ('Cancelada', 'Extra Pendente')"
                     );
@@ -835,7 +835,7 @@ class RotasController {
                         $chk->execute([$r['id'], $this->sigla_cd]);
                         $existeRota = (bool)$chk->fetch(PDO::FETCH_ASSOC);
                         if ($existeRota) {
-                            $stmtAtual = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                            $stmtAtual = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                             $stmtAtual->execute([$r['id'], $this->sigla_cd]);
                             $atual = $stmtAtual->fetch(PDO::FETCH_ASSOC);
                             if (!$atual) throw new RuntimeException('Rota ' . $r['id'] . ' mudou durante a importacao. Tente novamente.');
@@ -884,7 +884,7 @@ class RotasController {
                             if ($definicoes) {
                                 $argumentos[] = $r['id'];
                                 $argumentos[] = $this->sigla_cd;
-                                $up = $this->conn->prepare('UPDATE rotas_MBEscala SET ' . implode(', ', $definicoes)
+                                $up = $this->conn->prepare('UPDATE rotas_mbescala SET ' . implode(', ', $definicoes)
                                     . ' WHERE id = ? AND sigla_cd = ?');
                                 $up->execute($argumentos);
                             }
@@ -895,7 +895,7 @@ class RotasController {
                             if (empty($r['paradas'])) {
                                 throw new RuntimeException('Rota nova ' . $r['id'] . ' sem paradas: cadastro manual ou Excel completo obrigatorio.');
                             }
-                            $chkGlobal = $this->conn->prepare("SELECT id FROM rotas_MBEscala WHERE id=?");
+                            $chkGlobal = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=?");
                             $chkGlobal->execute([$r['id']]);
                             if ($chkGlobal->rowCount() == 0) {
                                 $stmtInsert->execute([$r['id'], $r['grupo_exigido'], $r['dia_semana'],
@@ -917,7 +917,7 @@ class RotasController {
                     if (!empty($rotasComParadas)) {
                         // Salvar dados calculados em cada rota
                         $stmtCalc = $this->conn->prepare(
-                            "UPDATE rotas_MBEscala SET
+                            "UPDATE rotas_mbescala SET
                                 primeira_loja_data          = ?,
                                 primeira_loja_hora          = ?,
                                 ultima_loja_data            = ?,
@@ -991,7 +991,7 @@ class RotasController {
                 // Exclusao fisica nao pode orfanar escalas historicas (FK SET NULL).
                 $this->conn->beginTransaction();
                 try {
-                    $lock = $this->conn->prepare('SELECT id FROM rotas_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                    $lock = $this->conn->prepare('SELECT id FROM rotas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                     $lock->execute([$id, $this->sigla_cd]);
                     if (!$lock->fetchColumn()) {
                         $this->conn->rollBack();
@@ -999,7 +999,7 @@ class RotasController {
                         echo json_encode(['status'=>'erro','msg'=>'Rota nao encontrada neste CD.']);
                         return;
                     }
-                    $historico = $this->conn->prepare('SELECT COUNT(*) FROM escalas_MBEscala WHERE id_rota=?');
+                    $historico = $this->conn->prepare('SELECT COUNT(*) FROM escalas_mbescala WHERE id_rota=?');
                     $historico->execute([$id]);
                     if ((int)$historico->fetchColumn() > 0) {
                         $this->conn->rollBack();
@@ -1008,7 +1008,7 @@ class RotasController {
                             'msg'=>'Rota possui escalas historicas ou futuras. Inative a rota em vez de exclui-la.']);
                         return;
                     }
-                    $stmt = $this->conn->prepare('DELETE FROM rotas_MBEscala WHERE id=? AND sigla_cd=?');
+                    $stmt = $this->conn->prepare('DELETE FROM rotas_mbescala WHERE id=? AND sigla_cd=?');
                     $stmt->execute([$id, $this->sigla_cd]);
                     $this->conn->commit();
                     echo json_encode(['status'=>'sucesso','msg'=>'Rota removida sem escalas vinculadas.']);

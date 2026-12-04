@@ -64,7 +64,7 @@ final class OcupacaoVeiculo
 
         // Apenas projeção operacional, nunca prova de execução ou de repouso.
         $projecao = "(SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.fim_operacional_local')) AS DATETIME)
-            FROM execucao_temporal_eventos_MBEscala et
+            FROM execucao_temporal_eventos_mbescala et
             WHERE et.sigla_cd=r.sigla_cd AND et.id_escala=e.id
               AND JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.aplicado'))='true'
               AND CAST(JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.programacao.fim')) AS DATETIME)=$base

@@ -94,7 +94,7 @@ class EscalaEngine {
 
     public function buscarAjudanteDisponivel(array $rota, string $dataStr, ?int $idEscalaIgnorada = null): ?int {
         $stmt = $this->conn->prepare(
-            "SELECT id FROM ajudantes_MBEscala
+            "SELECT id FROM ajudantes_mbescala
              WHERE sigla_cd = ? AND TRIM(identificacao) <> '' AND TRIM(empresa) <> ''
              ORDER BY id ASC" . $this->leituraAtual()
         );
@@ -114,7 +114,7 @@ class EscalaEngine {
     public function validarAjudanteF05($isRestrito, $idAjudante = null) {
         if ($idAjudante !== null && $idAjudante !== '') {
             $stmt = $this->conn->prepare(
-                'SELECT id, identificacao, empresa FROM ajudantes_MBEscala WHERE id = ? AND sigla_cd = ? LIMIT 1'
+                'SELECT id, identificacao, empresa FROM ajudantes_mbescala WHERE id = ? AND sigla_cd = ? LIMIT 1'
             );
             $stmt->execute([(int) $idAjudante, $this->sigla_cd]);
             $ajudante = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -144,7 +144,7 @@ class EscalaEngine {
         $fim = $inicio + (int) round($duracao * 3600) + max(0, intval($rota['atraso_minutos'] ?? 0)) * 60;
         $fimOcupado = OcupacaoVeiculo::fimOperacionalSql($this->conn instanceof PDO ? $this->conn : null);
         $stmt = $this->conn->prepare(
-            "SELECT e.id FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id = e.id_rota
+            "SELECT e.id FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id = e.id_rota
              WHERE e.id_ajudante = ? AND (? IS NULL OR e.id <> ?)
                AND e.status_escala <> 'Cancelada'
                AND TIMESTAMP(e.data_escala, COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00')) < ?
@@ -156,7 +156,7 @@ class EscalaEngine {
 
     public function carregarConfig() {
         if ($this->config !== null) return $this->config;
-        $stmt = $this->conn->prepare("SELECT * FROM configuracoes_cd_MBEscala WHERE sigla_cd = ? LIMIT 1");
+        $stmt = $this->conn->prepare("SELECT * FROM configuracoes_cd_mbescala WHERE sigla_cd = ? LIMIT 1");
         $stmt->execute([$this->sigla_cd]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $this->config = $row ?: [
@@ -211,9 +211,9 @@ class EscalaEngine {
 
         $stmtStatus = $this->conn->prepare(
             "SELECT e.status_escala, COUNT(*) as qtd
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r      ON e.id_rota      = r.id
-             LEFT JOIN motoristas_MBEscala m ON e.id_motorista = m.id
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r      ON e.id_rota      = r.id
+             LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id
              WHERE e.data_escala = ?
                AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
                AND NOT (UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) = 'MOD-AVI-FT' AND e.status_escala IN ('Extra Pendente','Cancelada') AND e.id_motorista IS NULL AND e.id_veiculo IS NULL AND e.id_ajudante IS NULL)
@@ -239,13 +239,13 @@ class EscalaEngine {
                    a.id as id_ajudante, a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa,
                    v.id as id_veiculo_db, v.placa as veiculo_placa, t.tempo_setup_minutos as veiculo_setup,
                    COALESCE(t.tempo_carregamento_minutos, 30) as veiculo_carregamento
-            FROM escalas_MBEscala e
-            LEFT JOIN rotas_MBEscala r      ON e.id_rota      = r.id
-            LEFT JOIN motoristas_MBEscala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
-            LEFT JOIN ajudantes_MBEscala a  ON e.id_ajudante = a.id AND a.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
-            LEFT JOIN veiculos_MBEscala v   ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
-            LEFT JOIN tipos_veiculo_MBEscala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala = e.id
+            FROM escalas_mbescala e
+            LEFT JOIN rotas_mbescala r      ON e.id_rota      = r.id
+            LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
+            LEFT JOIN ajudantes_mbescala a  ON e.id_ajudante = a.id AND a.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
+            LEFT JOIN veiculos_mbescala v   ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
+            LEFT JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala = e.id
         ";
         $stmt = $this->conn->prepare($sqlEscalas . " WHERE e.data_escala = ?
               AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
@@ -283,7 +283,7 @@ class EscalaEngine {
         $vigencias = $this->vigenciasRegime();
         $politica = RegimeEscalaRepositorio::efetiva($vigencias ?? [], $hoje)['politica'] ?? null;
         $stmtFolgas = $this->conn->prepare('SELECT id, dia_folga_semanal, folga_ref_data
-            FROM motoristas_MBEscala WHERE sigla_cd = ?');
+            FROM motoristas_mbescala WHERE sigla_cd = ?');
         $stmtFolgas->execute([$this->sigla_cd]);
         $folgas = ['folga' => [], 'dados_insuficientes' => []];
         foreach ($stmtFolgas->fetchAll(PDO::FETCH_ASSOC) as $perfil) {
@@ -300,7 +300,7 @@ class EscalaEngine {
         $dia = self::$DIAS[date('w', strtotime($data))];
         $stmt = $this->conn->prepare("SELECT r.id AS id_rota, r.horario_saida, r.grupo_exigido,
                    e.id AS id_escala, e.id_motorista, e.status_escala
-            FROM rotas_MBEscala r LEFT JOIN escalas_MBEscala e
+            FROM rotas_mbescala r LEFT JOIN escalas_mbescala e
               ON e.id_rota = r.id AND e.data_escala = ?
             WHERE r.situacao = 'Ativa' AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
               AND r.dia_semana = ? AND r.sigla_cd = ? ORDER BY r.id, e.id");
@@ -341,15 +341,15 @@ class EscalaEngine {
         if ($data <= $this->agoraPlanejamento()->format('Y-m-d')) {
             $res['inspecoes_a_conferir'] = 0;
         } elseif ($this->conn instanceof PDO) {
-            $stmtInsp = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_MBEscala m
+            $stmtInsp = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_mbescala m
                 WHERE m.grupo = 'Inspecao' AND m.status = 'Disponivel' AND m.sigla_cd = ?
-                  AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e WHERE e.id_motorista = m.id AND e.data_escala = ?)");
+                  AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e WHERE e.id_motorista = m.id AND e.data_escala = ?)");
             $stmtInsp->execute([$this->sigla_cd, $data]);
             $res['inspecoes_a_conferir'] = (int) $stmtInsp->fetchColumn();
         }
         if ($this->conn instanceof PDO) {
             try {
-                $q=$this->conn->prepare('SELECT data_escala FROM geracao_lotes_MBEscala WHERE sigla_cd=?');
+                $q=$this->conn->prepare('SELECT data_escala FROM geracao_lotes_mbescala WHERE sigla_cd=?');
                 $q->execute([$this->sigla_cd]);
                 $res['lote_pendente']=$q->fetchColumn() ?: null;
             } catch (PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
@@ -429,9 +429,9 @@ class EscalaEngine {
                         $this->gerarEscalaInspecao($dt);
                     }
                     $stmtRotas = $this->conn->prepare(
-                        "SELECT r.* FROM rotas_MBEscala r
+                        "SELECT r.* FROM rotas_mbescala r
                          WHERE r.situacao = 'Ativa' AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND (r.dia_semana = ? OR r.dia_semana = 'Todos') AND r.sigla_cd = ?
-                           AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e WHERE e.id_rota = r.id AND e.data_escala = ?)
+                           AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e WHERE e.id_rota = r.id AND e.data_escala = ?)
                          ORDER BY r.duracao_estimada_hs DESC, r.horario_saida, r.id"
                     );
                     $stmtRotas->execute([$nomeDia, $this->sigla_cd, $dt]);
@@ -454,11 +454,11 @@ class EscalaEngine {
                             COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) AS horario_saida,
                             COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao_hs,
                             r.grupo_exigido, r.is_restrito, r.is_pernoite
-                     FROM escalas_MBEscala e
-                     JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
-                     LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
-                     LEFT JOIN veiculos_MBEscala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
-                     LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
+                     FROM escalas_mbescala e
+                     JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+                     LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
+                     LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
+                     LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
                      WHERE e.data_escala BETWEEN ? AND ? AND e.status_escala <> 'Cancelada' AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
                      ORDER BY e.data_escala, horario_saida, e.id_rota, e.id"
                 );
@@ -528,7 +528,7 @@ class EscalaEngine {
     /** Encerra somente o contexto de retomada, sem desfazer viagens confirmadas. */
     public function encerrarLoteDia(string $data): array {
         return $this->executarPlanejamentoSerializado(function () use ($data): array {
-            $q=$this->conn->prepare('DELETE FROM geracao_lotes_MBEscala WHERE sigla_cd=? AND data_escala=?');
+            $q=$this->conn->prepare('DELETE FROM geracao_lotes_mbescala WHERE sigla_cd=? AND data_escala=?');
             $q->execute([$this->sigla_cd,$data]);
             error_log('[MBEscala/Lotes] Contexto encerrado CD='.$this->sigla_cd.' dia='.$data.' ator='.(int)($_SESSION['user_id']??0));
             return ['status'=>'sucesso','msg'=>'Planejamento anterior encerrado. As viagens já gravadas foram preservadas.'];
@@ -539,7 +539,7 @@ class EscalaEngine {
     private function exigirSemLoteAtivo(): void {
         if (!($this->conn instanceof PDO)) return;
         try {
-            $q=$this->conn->prepare('SELECT data_escala FROM geracao_lotes_MBEscala WHERE sigla_cd=?');
+            $q=$this->conn->prepare('SELECT data_escala FROM geracao_lotes_mbescala WHERE sigla_cd=?');
             $q->execute([$this->sigla_cd]);
             if ($q->fetchColumn() !== false) throw new DomainException('Há uma geração pendente de conclusão neste CD. Conclua a geração antes de continuar.');
         } catch (PDOException $e) {
@@ -550,20 +550,20 @@ class EscalaEngine {
     /** Fingerprint conservador das entradas do CD. Não persiste nomes ou dados pessoais. */
     private function assinaturaLote(): string {
         $queries = [
-            'SELECT * FROM motoristas_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM rotas_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM veiculos_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM tipos_veiculo_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM ajudantes_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM configuracoes_cd_MBEscala WHERE sigla_cd=?',
-            'SELECT * FROM regime_vigencias_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM folgas_planejadas_MBEscala WHERE sigla_cd=? ORDER BY id_motorista,origem',
-            'SELECT o.* FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id=o.id_motorista WHERE m.sigla_cd=? ORDER BY o.id',
-            'SELECT e.* FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista WHERE ? IN (r.sigla_cd,m.sigla_cd) ORDER BY e.id',
-            'SELECT a.* FROM atrasos_MBEscala a JOIN escalas_MBEscala e ON e.id=a.id_escala LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista WHERE ? IN (r.sigla_cd,m.sigla_cd) ORDER BY a.id',
-            'SELECT * FROM execucao_temporal_eventos_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM jornada_viagem_revisoes_MBEscala WHERE sigla_cd=? ORDER BY id',
-            'SELECT * FROM identidade_pessoa_vinculos_MBEscala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM motoristas_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM veiculos_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM tipos_veiculo_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM ajudantes_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM configuracoes_cd_mbescala WHERE sigla_cd=?',
+            'SELECT * FROM regime_vigencias_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM folgas_planejadas_mbescala WHERE sigla_cd=? ORDER BY id_motorista,origem',
+            'SELECT o.* FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id=o.id_motorista WHERE m.sigla_cd=? ORDER BY o.id',
+            'SELECT e.* FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista WHERE ? IN (r.sigla_cd,m.sigla_cd) ORDER BY e.id',
+            'SELECT a.* FROM atrasos_mbescala a JOIN escalas_mbescala e ON e.id=a.id_escala LEFT JOIN rotas_mbescala r ON r.id=e.id_rota LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista WHERE ? IN (r.sigla_cd,m.sigla_cd) ORDER BY a.id',
+            'SELECT * FROM execucao_temporal_eventos_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM jornada_viagem_revisoes_mbescala WHERE sigla_cd=? ORDER BY id',
+            'SELECT * FROM identidade_pessoa_vinculos_mbescala WHERE sigla_cd=? ORDER BY id',
         ];
         $hash=hash_init('sha256');
         foreach ($queries as $sql) {
@@ -600,16 +600,16 @@ class EscalaEngine {
             if ($bloqueio=$this->bloqueioDataOperacional($data)) return $bloqueio;
             $this->conn->beginTransaction();
             try {
-                foreach (['motoristas_MBEscala','veiculos_MBEscala','ajudantes_MBEscala'] as $t) {
+                foreach (['motoristas_mbescala','veiculos_mbescala','ajudantes_mbescala'] as $t) {
                     $q=$this->conn->prepare("SELECT id FROM {$t} WHERE sigla_cd=? ORDER BY id FOR UPDATE");
                     $q->execute([$this->sigla_cd]);$q->fetchAll(PDO::FETCH_ASSOC);
                 }
-                $q=$this->conn->prepare('SELECT data_escala,estado,assinatura FROM geracao_lotes_MBEscala WHERE sigla_cd=? FOR UPDATE');
+                $q=$this->conn->prepare('SELECT data_escala,estado,assinatura FROM geracao_lotes_mbescala WHERE sigla_cd=? FOR UPDATE');
                 $q->execute([$this->sigla_cd]);$anterior=$q->fetch(PDO::FETCH_ASSOC);
                 if ($anterior && $anterior['data_escala']!==$data) throw new DomainException('Conclua primeiro a geração iniciada em '.date('d/m/Y',strtotime($anterior['data_escala'])).'.');
                 // Vínculos entre CDs exigem snapshot abrangendo todos os registros da pessoa.
                 // Não fracionar esse caso até homologar a equivalência entre CDs.
-                $q=$this->conn->prepare('SELECT id FROM identidade_pessoa_vinculos_MBEscala WHERE sigla_cd=? LIMIT 1 FOR UPDATE');
+                $q=$this->conn->prepare('SELECT id FROM identidade_pessoa_vinculos_mbescala WHERE sigla_cd=? LIMIT 1 FOR UPDATE');
                 $q->execute([$this->sigla_cd]);
                 if ($q->fetchColumn()!==false) {
                     if ($anterior) throw new DomainException('Os dados de identidade mudaram. Confira as viagens e encerre o planejamento anterior antes de continuar.');
@@ -631,10 +631,10 @@ class EscalaEngine {
                 $continuar=$depois['faltantes']>0;
                 if ($continuar && $depois['faltantes'] >= $antes['faltantes']) throw new DomainException('Não foi possível avançar na geração. Confira as viagens.');
                 if ($continuar) {
-                    $q=$this->conn->prepare('INSERT INTO geracao_lotes_MBEscala (sigla_cd,data_escala,estado,assinatura) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE estado=VALUES(estado),assinatura=VALUES(assinatura)');
+                    $q=$this->conn->prepare('INSERT INTO geracao_lotes_mbescala (sigla_cd,data_escala,estado,assinatura) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE estado=VALUES(estado),assinatura=VALUES(assinatura)');
                     $q->execute([$this->sigla_cd,$data,json_encode($estado,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION),$this->assinaturaLote()]);
                 } else {
-                    $this->conn->prepare('DELETE FROM geracao_lotes_MBEscala WHERE sigla_cd=?')->execute([$this->sigla_cd]);
+                    $this->conn->prepare('DELETE FROM geracao_lotes_mbescala WHERE sigla_cd=?')->execute([$this->sigla_cd]);
                 }
                 $this->conn->commit();
                 return ['status'=>'sucesso','motoristas'=>$r['motoristas'],'pendentes'=>$r['pendentes'],'continuar'=>$continuar,'faltantes'=>$depois['faltantes'],'geradas'=>$depois['geradas'],'telemetria'=>$r['telemetria']??[]];
@@ -653,9 +653,9 @@ class EscalaEngine {
 
         // Priorizar rotas longas e desempatar de forma estável a cada execução.
         $stmtRotas = $this->conn->prepare(
-            "SELECT r.* FROM rotas_MBEscala r
+            "SELECT r.* FROM rotas_mbescala r
              WHERE r.situacao = 'Ativa' AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND r.dia_semana = ? AND r.sigla_cd = ?
-               AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e WHERE e.id_rota = r.id AND e.data_escala = ?)
+               AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e WHERE e.id_rota = r.id AND e.data_escala = ?)
              ORDER BY r.duracao_estimada_hs DESC, r.horario_saida, r.id"
         );
         $stmtRotas->execute([$nomeDia, $this->sigla_cd, $dataStr]);
@@ -664,17 +664,17 @@ class EscalaEngine {
 
     private function gerarEscalaInspecao($data) {
         $stmt = $this->conn->prepare(
-            "SELECT id FROM motoristas_MBEscala WHERE grupo = 'Inspecao' AND status = 'Disponivel' AND sigla_cd = ?"
+            "SELECT id FROM motoristas_mbescala WHERE grupo = 'Inspecao' AND status = 'Disponivel' AND sigla_cd = ?"
         );
         $stmt->execute([$this->sigla_cd]);
         $inspetores = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($inspetores as $insp) {
-            $chk = $this->conn->prepare("SELECT id FROM escalas_MBEscala WHERE id_motorista = ? AND data_escala = ?");
+            $chk = $this->conn->prepare("SELECT id FROM escalas_mbescala WHERE id_motorista = ? AND data_escala = ?");
             $chk->execute([$insp['id'], $data]);
             if ($chk->rowCount() == 0) {
                 if (!$this->validarMotoristaDisponivel($insp['id'], [], $data)) continue;
                 $ins = $this->conn->prepare(
-                    "INSERT INTO escalas_MBEscala (id_motorista, data_escala, status_escala) VALUES (?, ?, 'Confirmada')"
+                    "INSERT INTO escalas_mbescala (id_motorista, data_escala, status_escala) VALUES (?, ?, 'Confirmada')"
                 );
                 $ins->execute([$insp['id'], $data]);
             }
@@ -698,7 +698,7 @@ class EscalaEngine {
         }
 
         $stmt = $this->conn->prepare(
-            "SELECT id, nome, grupo, grupos_adicionais, dia_folga_semanal, folga_ref_data FROM motoristas_MBEscala
+            "SELECT id, nome, grupo, grupos_adicionais, dia_folga_semanal, folga_ref_data FROM motoristas_mbescala
              WHERE ((? = 1 OR grupo = ? OR (grupos_adicionais IS NOT NULL AND FIND_IN_SET(?, grupos_adicionais) > 0))
                   OR (grupo = 'Restrito Entrega C' AND ? = 'Entrega C' AND ? = 1)
                   OR (grupo = 'Restrito' AND ? = 'Carreteiros' AND ? = 1))
@@ -706,8 +706,8 @@ class EscalaEngine {
                AND status = 'Disponivel'
                AND sigla_cd = ?
                AND NOT EXISTS (
-                   SELECT 1 FROM ocorrencias_MBEscala o
-                   WHERE o.id_motorista = motoristas_MBEscala.id AND o.data = ? AND o.tipo IN ('Atestado','Folga','Ferias','Licenca/Afastamento')
+                   SELECT 1 FROM ocorrencias_mbescala o
+                   WHERE o.id_motorista = motoristas_mbescala.id AND o.data = ? AND o.tipo IN ('Atestado','Folga','Ferias','Licenca/Afastamento')
                )
              ORDER BY posicao_fila ASC, nome ASC, id ASC"
         );
@@ -727,7 +727,7 @@ class EscalaEngine {
                 $marksPessoa = implode(',', array_fill(0, count($idsPessoa), '?'));
                 $dataLimite = date('Y-m-d', strtotime('-27 days', strtotime($dataStr)));
                 $stmtDSR = $this->conn->prepare(
-                    "SELECT COUNT(*) FROM escalas_MBEscala
+                    "SELECT COUNT(*) FROM escalas_mbescala
                      WHERE id_motorista IN ($marksPessoa) AND data_escala BETWEEN ? AND ?
                        AND id_rota IS NOT NULL
                        AND status_escala NOT IN ('Cancelada','Extra Pendente')
@@ -761,7 +761,7 @@ class EscalaEngine {
         // BUG #4 FIX: Checar em AMBAS as fontes — ocorrências E escalas trabalhadadas
         // Fonte 1: Folgas/Atestados em domingos registrados como ocorrência
         $stmtOc = $this->conn->prepare(
-            "SELECT COUNT(*) FROM ocorrencias_MBEscala
+            "SELECT COUNT(*) FROM ocorrencias_mbescala
              WHERE id_motorista IN ($marksPessoa) AND data BETWEEN ? AND ?
                AND tipo IN ('Folga', 'Atestado')
                AND WEEKDAY(data) = 6"
@@ -771,7 +771,7 @@ class EscalaEngine {
 
         // Fonte 2: Domingos em que o motorista realmente trabalhou (escala confirmada)
         $stmtEsc = $this->conn->prepare(
-            "SELECT COUNT(*) FROM escalas_MBEscala e
+            "SELECT COUNT(*) FROM escalas_mbescala e
              WHERE e.id_motorista IN ($marksPessoa) AND e.data_escala BETWEEN ? AND ?
                AND WEEKDAY(e.data_escala) = 6
                AND e.id_rota IS NOT NULL
@@ -804,14 +804,14 @@ class EscalaEngine {
      * Busca sugestões para o drawer de conflito.
      */
     public function buscarMotoristasSugeridos($id_rota, $dataStr) {
-        $stmtRota = $this->conn->prepare("SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ?");
+        $stmtRota = $this->conn->prepare("SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?");
         $stmtRota->execute([$id_rota, $this->sigla_cd]);
         $rota = $stmtRota->fetch(PDO::FETCH_ASSOC);
         if (!$rota || ClassificacaoRota::terceirizada($rota)) return [];
 
         $idEscala = null;
         $stmtEscala = $this->conn->prepare("SELECT id, hora_saida_manual, duracao_manual, hora_saida_snapshot, duracao_snapshot_hs, snapshot_origem
-            FROM escalas_MBEscala WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
+            FROM escalas_mbescala WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
             ORDER BY id LIMIT 2");
         $stmtEscala->execute([$id_rota, $dataStr]);
         $viagens = $stmtEscala->fetchAll(PDO::FETCH_ASSOC);
@@ -829,7 +829,7 @@ class EscalaEngine {
 
         $stmt = $this->conn->prepare(
             "SELECT m.id, m.nome, m.posicao_fila, m.grupo, m.grupos_adicionais, m.dia_folga_semanal, m.folga_ref_data
-             FROM motoristas_MBEscala m
+             FROM motoristas_mbescala m
              WHERE ((? = 1 OR m.grupo = ? OR (m.grupos_adicionais IS NOT NULL AND FIND_IN_SET(?, m.grupos_adicionais) > 0))
                     OR (m.grupo = 'Restrito Entrega C' AND ? = 'Entrega C' AND ? = 1)
                     OR (m.grupo = 'Restrito' AND ? = 'Carreteiros' AND ? = 1))
@@ -837,7 +837,7 @@ class EscalaEngine {
                AND m.status = 'Disponivel'
                AND m.sigla_cd = ?
                AND NOT EXISTS (
-                   SELECT 1 FROM ocorrencias_MBEscala o
+                   SELECT 1 FROM ocorrencias_mbescala o
                    WHERE o.id_motorista = m.id AND o.data = ? AND o.tipo IN ('Atestado','Folga')
                )
              ORDER BY m.posicao_fila ASC"
@@ -855,7 +855,7 @@ class EscalaEngine {
                 $marksPessoa = implode(',', array_fill(0, count($idsPessoa), '?'));
                 $dataLimite = date('Y-m-d', strtotime('-27 days', strtotime($dataStr)));
                 $stmtDSR = $this->conn->prepare(
-                    "SELECT COUNT(*) FROM escalas_MBEscala
+                    "SELECT COUNT(*) FROM escalas_mbescala
                      WHERE id_motorista IN ($marksPessoa) AND data_escala BETWEEN ? AND ?
                        AND id_rota IS NOT NULL
                        AND status_escala NOT IN ('Cancelada','Extra Pendente')
@@ -903,8 +903,8 @@ class EscalaEngine {
             "SELECT e.data_escala,
                     COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as dur,
                     r.is_pernoite
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
              WHERE e.id_motorista IN ($marksPessoa)
                AND DATE_FORMAT(e.data_escala, '%Y-%m') = ?
                AND e.status_escala NOT IN ('Cancelada','Extra Pendente')
@@ -953,14 +953,14 @@ class EscalaEngine {
         $ultimoDia = date('Y-m-d', $fim);
         $idsPessoa = $this->idsMesmaPessoa($id_motorista);
         $marksPessoa = implode(',', array_fill(0, count($idsPessoa), '?'));
-        $stmt = $this->conn->prepare("SELECT id FROM ocorrencias_MBEscala
+        $stmt = $this->conn->prepare("SELECT id FROM ocorrencias_mbescala
             WHERE id_motorista IN ($marksPessoa)
               AND (tipo='Folga Semanal' OR (tipo='Folga'
                     AND BINARY observacao=BINARY 'Antecipacao_Automatica_6Dias'))
               AND data BETWEEN ? AND ? LIMIT 1" . $this->leituraAtual());
         $stmt->execute([...$idsPessoa, $primeiroDia, $ultimoDia]);
         if ($stmt->fetchColumn()) return true;
-        $stmt = $this->conn->prepare('SELECT id,dia_folga_semanal,folga_ref_data FROM motoristas_MBEscala WHERE id=? AND sigla_cd=?' . $this->leituraAtual());
+        $stmt = $this->conn->prepare('SELECT id,dia_folga_semanal,folga_ref_data FROM motoristas_mbescala WHERE id=? AND sigla_cd=?' . $this->leituraAtual());
         $stmt->execute([$id_motorista, $this->sigla_cd]);
         $motorista = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$motorista) return false;
@@ -990,7 +990,7 @@ class EscalaEngine {
         $regimeEfetivo = RegimeEscalaRepositorio::efetiva($vigencias ?? [], $ultimoDiaOcupado);
         if ($regimeEfetivo !== null || ($vigencias !== null && $this->diasDeFolgaLegado($vigencias) === null)) {
             $stmt = $this->conn->prepare('SELECT id,dia_folga_semanal, folga_ref_data
-                FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ?' . $this->leituraAtual());
+                FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ?' . $this->leituraAtual());
             $stmt->execute([$id_motorista, $this->sigla_cd]);
             $perfil = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$perfil) return 'Motorista não encontrado no CD.';
@@ -1097,7 +1097,7 @@ class EscalaEngine {
         if ($inicio === false || !is_finite($duracao) || $duracao < 0 || $duracao > 999.99) return null;
         $setupMinutos = 0;
         if ($id_tipo_veiculo) {
-            $stmt = $this->conn->prepare("SELECT tempo_setup_minutos FROM tipos_veiculo_MBEscala WHERE id = ? AND sigla_cd = ?"
+            $stmt = $this->conn->prepare("SELECT tempo_setup_minutos FROM tipos_veiculo_mbescala WHERE id = ? AND sigla_cd = ?"
                 . $this->leituraAtual());
             $stmt->execute([$id_tipo_veiculo, $this->sigla_cd]);
             $setup = $stmt->fetchColumn();
@@ -1140,11 +1140,11 @@ class EscalaEngine {
         $filtroRota = $apenasRotas ? ' AND e.id_rota IS NOT NULL' : '';
         $stmt = $this->conn->prepare(
             "SELECT e.data_escala, r.sigla_cd, $saida AS inicio, $termino AS fim
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r ON r.id = e.id_rota
-             LEFT JOIN veiculos_MBEscala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
-             LEFT JOIN tipos_veiculo_MBEscala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = v.sigla_cd
-             LEFT JOIN atrasos_MBEscala ar ON ar.id_escala = e.id
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r ON r.id = e.id_rota
+             LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
+             LEFT JOIN tipos_veiculo_mbescala t ON t.id = v.id_tipo_veiculo AND t.sigla_cd = v.sigla_cd
+             LEFT JOIN atrasos_mbescala ar ON ar.id_escala = e.id
              WHERE e.id_motorista IN ($marksPessoa) AND $saida < ? AND $termino > ?
                AND (? IS NULL OR e.id <> ?) AND e.status_escala <> 'Cancelada'"
              . $filtroRota . $this->leituraAtual()
@@ -1187,7 +1187,7 @@ class EscalaEngine {
         $id_ajudante, bool $ajustarFolga, array $pedido) {
         $stmtEsc = $this->conn->prepare(
             "SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.atraso_minutos, e.id_motorista, e.id_ajudante, e.hora_saida_manual, e.duracao_manual, e.id_veiculo AS veiculo_atual, r.grupo_exigido, COALESCE(e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao_estimada_hs, COALESCE(e.hora_saida_snapshot, r.horario_saida) AS horario_saida, r.is_pernoite, r.is_restrito
-             FROM escalas_MBEscala e INNER JOIN rotas_MBEscala r ON e.id_rota = r.id AND r.sigla_cd = ? WHERE e.id = ? FOR UPDATE"
+             FROM escalas_mbescala e INNER JOIN rotas_mbescala r ON e.id_rota = r.id AND r.sigla_cd = ? WHERE e.id = ? FOR UPDATE"
         );
         $stmtEsc->execute([$this->sigla_cd, $id_escala]);
         $esc = $stmtEsc->fetch(PDO::FETCH_ASSOC);
@@ -1205,7 +1205,7 @@ class EscalaEngine {
         }
 
         $stmtMot = $this->conn->prepare(
-            "SELECT id, nome, grupo, grupos_adicionais, status FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ?"
+            "SELECT id, nome, grupo, grupos_adicionais, status FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ?"
         );
         $stmtMot->execute([$id_motorista, $this->sigla_cd]);
         $mot = $stmtMot->fetch(PDO::FETCH_ASSOC);
@@ -1232,7 +1232,7 @@ class EscalaEngine {
         $id_tipo_veiculo = null;
         if ($veiculoFinal) {
             $stmtV = $this->conn->prepare(
-                "SELECT id_tipo_veiculo FROM veiculos_MBEscala WHERE id = ? AND sigla_cd = ?"
+                "SELECT id_tipo_veiculo FROM veiculos_mbescala WHERE id = ? AND sigla_cd = ?"
             );
             $stmtV->execute([$veiculoFinal, $this->sigla_cd]);
             $id_tipo_veiculo = $stmtV->fetchColumn() ?: null;
@@ -1248,12 +1248,12 @@ class EscalaEngine {
 
         // Abre transação atômica: fechar janela de corrida entre validação e persistência
         try {
-            $lockEscala = $this->conn->prepare('SELECT e.data_escala FROM escalas_MBEscala e INNER JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=? WHERE e.id=? AND e.status_escala <> \'Cancelada\' FOR UPDATE');
+            $lockEscala = $this->conn->prepare('SELECT e.data_escala FROM escalas_mbescala e INNER JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=? WHERE e.id=? AND e.status_escala <> \'Cancelada\' FOR UPDATE');
             $lockEscala->execute([$this->sigla_cd, $id_escala]);
             if ((string)$lockEscala->fetchColumn() !== $dataStr) {
                 return ['status'=>'erro','msg'=>'Data da escala alterada durante a validação. Tente novamente.'];
             }
-            $lockMotorista = $this->conn->prepare('SELECT id FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+            $lockMotorista = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
             $lockMotorista->execute([$id_motorista, $this->sigla_cd]);
             if (!$lockMotorista->fetchColumn()) {
                 return ['status' => 'erro', 'msg' => 'Motorista não encontrado neste CD.'];
@@ -1268,7 +1268,7 @@ class EscalaEngine {
             }
 
             if ($veiculoFinal) {
-                $travaVeiculo = $this->conn->prepare('SELECT id FROM veiculos_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                $travaVeiculo = $this->conn->prepare('SELECT id FROM veiculos_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                 $travaVeiculo->execute([$veiculoFinal, $this->sigla_cd]);
                 if (!$travaVeiculo->fetchColumn()) {
                         return ['status'=>'erro','msg'=>'Veiculo nao encontrado neste CD.'];
@@ -1279,7 +1279,7 @@ class EscalaEngine {
                 }
             }
             if ($id_ajudante) {
-                $lockAjudante = $this->conn->prepare('SELECT id FROM ajudantes_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                $lockAjudante = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                 $lockAjudante->execute([$id_ajudante, $this->sigla_cd]);
                 if (!$lockAjudante->fetchColumn() || !$this->validarAjudanteDisponivel($id_ajudante, $rotaValidar, $dataStr, $id_escala)) {
                         return ['status' => 'erro', 'msg' => 'Ajudante indisponível ou com conflito de horário.'];
@@ -1288,10 +1288,10 @@ class EscalaEngine {
             $statusFinal = EscalaIntegridade::recursosCompletos(
                 $id_motorista, $veiculoFinal, $id_ajudante, MotoristaElegibilidade::exigeAjudante($esc)
             ) ? 'Confirmada' : 'Prevista';
-            $sql    = "UPDATE escalas_MBEscala SET id_motorista = ?, id_ajudante = ?, status_escala = ?";
+            $sql    = "UPDATE escalas_mbescala SET id_motorista = ?, id_ajudante = ?, status_escala = ?";
             $params = [$id_motorista, ($id_ajudante === '' ? null : $id_ajudante), $statusFinal];
             if ($id_veiculo)   { $sql .= ', id_veiculo = ?';        $params[] = $id_veiculo; }
-            $sql     .= ' WHERE id = ? AND EXISTS (SELECT 1 FROM rotas_MBEscala r WHERE r.id = escalas_MBEscala.id_rota AND r.sigla_cd=?)';
+            $sql     .= ' WHERE id = ? AND EXISTS (SELECT 1 FROM rotas_mbescala r WHERE r.id = escalas_mbescala.id_rota AND r.sigla_cd=?)';
             $params[] = $id_escala;
             $params[] = $this->sigla_cd;
             $this->conn->prepare($sql)->execute($params);
@@ -1320,9 +1320,9 @@ class EscalaEngine {
                     COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00') as hora_saida,
                     COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao,
                     m.nome as motorista_nome, r.cor as cor_rota, r.grupo_exigido
-             FROM escalas_MBEscala e
-             JOIN rotas_MBEscala r ON e.id_rota = r.id
-             JOIN motoristas_MBEscala m ON e.id_motorista = m.id AND m.sigla_cd = r.sigla_cd
+             FROM escalas_mbescala e
+             JOIN rotas_mbescala r ON e.id_rota = r.id
+             JOIN motoristas_mbescala m ON e.id_motorista = m.id AND m.sigla_cd = r.sigla_cd
              WHERE e.data_escala = ? AND e.id_veiculo IS NULL
                AND e.status_escala <> 'Cancelada'
                AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
@@ -1399,27 +1399,27 @@ class EscalaEngine {
         $fim=(new DateTimeImmutable($dia))->modify('+2 days')->format('Y-m-d');
         // Proteção por dia de partida e por qualquer data ocupada. A publicação
         // utiliza a mesma trava de planejamento; nunca alterar seus snapshots.
-        $q=$this->conn->prepare('SELECT data_escala FROM escala_publicacoes_MBEscala WHERE sigla_cd=? AND data_escala BETWEEN ? AND ? FOR UPDATE');
+        $q=$this->conn->prepare('SELECT data_escala FROM escala_publicacoes_mbescala WHERE sigla_cd=? AND data_escala BETWEEN ? AND ? FOR UPDATE');
         $q->execute([$this->sigla_cd,$inicio,$fim]);
         $publicadas=array_fill_keys($q->fetchAll(PDO::FETCH_COLUMN),true);
         // Bloquear o conjunto de perfis antes da validação, como o motor normal.
-        $q=$this->conn->prepare("SELECT * FROM motoristas_MBEscala WHERE sigla_cd=? AND status='Disponivel' ORDER BY posicao_fila,id FOR UPDATE");
+        $q=$this->conn->prepare("SELECT * FROM motoristas_mbescala WHERE sigla_cd=? AND status='Disponivel' ORDER BY posicao_fila,id FOR UPDATE");
         $q->execute([$this->sigla_cd]);
         $perfis=$q->fetchAll(PDO::FETCH_ASSOC);
         $q=$this->conn->prepare("SELECT e.*,r.grupo_exigido,r.is_restrito,r.is_pernoite,r.situacao,
             e.hora_saida_snapshot AS horario_saida,e.duracao_snapshot_hs AS duracao_estimada_hs
-            FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota
+            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ?
               AND r.situacao='Ativa' AND e.status_escala IN ('Prevista','Extra Pendente')
               AND e.id_veiculo IS NULL AND e.id_ajudante IS NULL AND COALESCE(e.confirmado_pdf,0)=0
               AND COALESCE(e.atraso_minutos,0)=0 AND e.hora_saida_manual IS NULL AND e.duracao_manual IS NULL
-              AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e2 WHERE e2.id_rota=e.id_rota AND e2.data_escala=e.data_escala AND e2.id<>e.id AND e2.status_escala<>'Cancelada')
-              AND NOT EXISTS (SELECT 1 FROM atrasos_MBEscala a WHERE a.id_escala=e.id)
-              AND NOT EXISTS (SELECT 1 FROM execucao_temporal_eventos_MBEscala x WHERE x.id_escala=e.id)
-              AND NOT EXISTS (SELECT 1 FROM jornada_viagem_revisoes_MBEscala j WHERE j.id_escala=e.id)
-              AND NOT EXISTS (SELECT 1 FROM acompanhamentos_treinamento_MBEscala t WHERE t.id_escala=e.id)
-              AND NOT EXISTS (SELECT 1 FROM alocacoes_veiculo_MBEscala v WHERE v.id_escala=e.id)
-              AND (e.id_motorista IS NULL OR NOT EXISTS (SELECT 1 FROM escalas_auditoria_MBEscala a
+              AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e2 WHERE e2.id_rota=e.id_rota AND e2.data_escala=e.data_escala AND e2.id<>e.id AND e2.status_escala<>'Cancelada')
+              AND NOT EXISTS (SELECT 1 FROM atrasos_mbescala a WHERE a.id_escala=e.id)
+              AND NOT EXISTS (SELECT 1 FROM execucao_temporal_eventos_mbescala x WHERE x.id_escala=e.id)
+              AND NOT EXISTS (SELECT 1 FROM jornada_viagem_revisoes_mbescala j WHERE j.id_escala=e.id)
+              AND NOT EXISTS (SELECT 1 FROM acompanhamentos_treinamento_mbescala t WHERE t.id_escala=e.id)
+              AND NOT EXISTS (SELECT 1 FROM alocacoes_veiculo_mbescala v WHERE v.id_escala=e.id)
+              AND (e.id_motorista IS NULL OR NOT EXISTS (SELECT 1 FROM escalas_auditoria_mbescala a
                 WHERE a.id_escala=e.id AND a.acao IN ('alocou_motorista','trocou_motorista','resolucao_forcada')
                 AND (a.motivo IS NULL OR (a.motivo <> 'Alocação automática validada.' AND a.motivo NOT LIKE 'Realocação em cascata V87:%'))))
             ORDER BY e.data_escala,e.duracao_snapshot_hs DESC,e.id FOR UPDATE");
@@ -1454,7 +1454,7 @@ class EscalaEngine {
             $ok=false;
             try {
                 // Remoções de teste nunca são publicadas: ficam na transação.
-                $update=$this->conn->prepare('UPDATE escalas_MBEscala SET id_motorista=?,status_escala=? WHERE id=? AND EXISTS (SELECT 1 FROM rotas_MBEscala r WHERE r.id=escalas_MBEscala.id_rota AND r.sigla_cd=?)');
+                $update=$this->conn->prepare('UPDATE escalas_mbescala SET id_motorista=?,status_escala=? WHERE id=? AND EXISTS (SELECT 1 FROM rotas_mbescala r WHERE r.id=escalas_mbescala.id_rota AND r.sigla_cd=?)');
                 foreach ($plano as $id=>$mot) $update->execute([null,'Extra Pendente',$id,$this->sigla_cd]);
                 foreach ($plano as $id=>$mot) {
                     $e=$linhas[$id];
@@ -1522,7 +1522,7 @@ class EscalaEngine {
                    COALESCE(e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_estimada_hs,
                    e.id AS id_escala_existente,e.hora_saida_manual,e.duracao_manual,e.atraso_minutos,
                    e.id_veiculo AS veiculo_atual,e.id_ajudante AS ajudante_atual
-            FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota
+            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.id IN ($in) AND e.id_motorista IS NULL
               AND e.status_escala='Extra Pendente' AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
             ORDER BY e.data_escala, r.duracao_estimada_hs DESC,r.horario_saida,e.id FOR UPDATE");
@@ -1533,7 +1533,7 @@ class EscalaEngine {
             if ($this->bloqueioDataOperacional($dia)) continue;
             $this->processarAlocacaoEmMemoria($rotas,$dia,true,true,true);
         }
-        $check=$this->conn->prepare("SELECT e.id FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota
+        $check=$this->conn->prepare("SELECT e.id FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.id IN ($in) AND e.id_motorista IS NOT NULL ORDER BY e.id FOR UPDATE");
         $check->execute([$this->sigla_cd,...$ids]);
         return array_map('intval',$check->fetchAll(PDO::FETCH_COLUMN));
@@ -1545,8 +1545,8 @@ class EscalaEngine {
                    COALESCE(e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao_estimada_hs,
                    e.id as id_escala_existente, e.hora_saida_manual, e.duracao_manual, e.atraso_minutos,
                    e.id_veiculo as veiculo_atual, e.id_ajudante as ajudante_atual
-            FROM escalas_MBEscala e
-            JOIN rotas_MBEscala r ON e.id_rota = r.id
+            FROM escalas_mbescala e
+            JOIN rotas_mbescala r ON e.id_rota = r.id
             WHERE e.data_escala = ? AND e.id_motorista IS NULL
               AND e.status_escala IN ('Prevista','Extra Pendente')
               AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
@@ -1579,7 +1579,7 @@ class EscalaEngine {
             "SELECT e.id, e.id_rota, e.data_escala, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala,
                     r.grupo_exigido, r.is_restrito, r.is_pernoite, e.hora_saida_manual, e.duracao_manual,
                     e.hora_saida_snapshot, e.duracao_snapshot_hs, r.horario_saida, r.duracao_estimada_hs
-             FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id = e.id_rota
+             FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota
              WHERE e.data_escala = ? AND r.sigla_cd = ? AND e.status_escala <> 'Cancelada' AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
              ORDER BY e.id_rota, e.id"
         );
@@ -1602,10 +1602,10 @@ class EscalaEngine {
             if ($motivos) {
                 $diagnostico = !$e['id_motorista'] ? ($diagnosticos[(int)$e['id']] ?? []) : [];
                 $motivosMotorista = !$e['id_motorista'] ? array_values(array_unique(array_merge(array_values(array_diff($motivos, ['VEICULO_NAO_ALOCADO'])), $diagnostico['motivos'] ?? []))) : [];
-                $motivosFrota = !$e['id_veiculo'] ? array_values(array_unique(array_merge(['VEICULO_NAO_ALOCADO'], $diagnosticosVeiculos[(int)$e['id']] ?? [], ($cadastros['veiculos_MBEscala'] ?? null) === 0 ? ['SEM_VEICULOS_CADASTRADOS'] : []))) : [];
+                $motivosFrota = !$e['id_veiculo'] ? array_values(array_unique(array_merge(['VEICULO_NAO_ALOCADO'], $diagnosticosVeiculos[(int)$e['id']] ?? [], ($cadastros['veiculos_mbescala'] ?? null) === 0 ? ['SEM_VEICULOS_CADASTRADOS'] : []))) : [];
                 if (!$e['id_veiculo']) $motivos = array_merge($motivos, $diagnosticosVeiculos[(int)$e['id']] ?? []);
-                if (!$e['id_veiculo'] && ($cadastros['veiculos_MBEscala'] ?? null) === 0) $motivos[] = 'SEM_VEICULOS_CADASTRADOS';
-                if (MotoristaElegibilidade::exigeAjudante($e) && !$e['id_ajudante'] && ($cadastros['ajudantes_MBEscala'] ?? null) === 0) $motivos[] = 'SEM_AJUDANTES_CADASTRADOS';
+                if (!$e['id_veiculo'] && ($cadastros['veiculos_mbescala'] ?? null) === 0) $motivos[] = 'SEM_VEICULOS_CADASTRADOS';
+                if (MotoristaElegibilidade::exigeAjudante($e) && !$e['id_ajudante'] && ($cadastros['ajudantes_mbescala'] ?? null) === 0) $motivos[] = 'SEM_AJUDANTES_CADASTRADOS';
                 $pendencias[] = ['id_escala' => (int)$e['id'], 'id_rota' => $e['id_rota'],
                     'data' => $e['data_escala'], 'motivos' => array_values(array_unique(array_merge($motivos, $diagnostico['motivos'] ?? []))),
                     'grupo_exigido' => $e['grupo_exigido'], 'restrita' => MotoristaElegibilidade::exigeAjudante($e), 'hora_saida' => ProgramacaoViagem::hora($e),
@@ -1670,7 +1670,7 @@ class EscalaEngine {
         if ((int)date('w',strtotime($dia)) === 0) {
             $ids=$this->idsMesmaPessoa($id);
             $marks=implode(',',array_fill(0,count($ids),'?'));
-            $q=$this->conn->prepare("SELECT COUNT(DISTINCT data_escala) FROM escalas_MBEscala WHERE id_motorista IN ($marks)
+            $q=$this->conn->prepare("SELECT COUNT(DISTINCT data_escala) FROM escalas_mbescala WHERE id_motorista IN ($marks)
                 AND data_escala BETWEEN ? AND ? AND id_rota IS NOT NULL
                 AND status_escala NOT IN ('Cancelada','Extra Pendente') AND WEEKDAY(data_escala)=6");
             $q->execute([...$ids,date('Y-m-d',strtotime($dia.' -27 days')),date('Y-m-d',strtotime($dia.' -1 day'))]);
@@ -1744,11 +1744,11 @@ class EscalaEngine {
         $ownsTransaction = !$this->conn->inTransaction();
         if ($ownsTransaction) $this->conn->beginTransaction();
         try {
-            foreach (['motoristas_MBEscala', 'veiculos_MBEscala', 'ajudantes_MBEscala'] as $tabela) {
+            foreach (['motoristas_mbescala', 'veiculos_mbescala', 'ajudantes_mbescala'] as $tabela) {
                 $lock = $this->conn->prepare("SELECT id FROM {$tabela} WHERE sigla_cd = ? ORDER BY id FOR UPDATE");
                 $lock->execute([$this->sigla_cd]);
                 $recursosBloqueados = $lock->fetchAll(PDO::FETCH_ASSOC);
-                if ($tabela === 'veiculos_MBEscala') $temFrota = !empty($recursosBloqueados);
+                if ($tabela === 'veiculos_mbescala') $temFrota = !empty($recursosBloqueados);
             }
         $cfg = $this->carregarConfig();
         $isDomingo = (date('w', strtotime($dataStr)) == 0);
@@ -1761,7 +1761,7 @@ class EscalaEngine {
         }
 
         // 1. CARREGAR TODOS OS MOTORISTAS DO CD
-        $stmtMot = $this->conn->prepare("SELECT * FROM motoristas_MBEscala WHERE status = 'Disponivel' AND grupo != 'Inspecao' AND sigla_cd = ? ORDER BY posicao_fila ASC, nome ASC, id ASC");
+        $stmtMot = $this->conn->prepare("SELECT * FROM motoristas_mbescala WHERE status = 'Disponivel' AND grupo != 'Inspecao' AND sigla_cd = ? ORDER BY posicao_fila ASC, nome ASC, id ASC");
         $stmtMot->execute([$this->sigla_cd]);
         $motoristasDB = $stmtMot->fetchAll(PDO::FETCH_ASSOC);
 
@@ -1769,7 +1769,7 @@ class EscalaEngine {
         $dataIniOc = date('Y-m-d', strtotime('-15 days', strtotime($dataStr)));
         $dataFimOc = date('Y-m-d', strtotime('+15 days', strtotime($dataStr)));
         $stmtOc = $this->conn->prepare("SELECT o.id_motorista, o.data, o.tipo, o.hora_inicio, o.hora_fim, o.starts_at, o.ends_at
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON m.id = o.id_motorista
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON m.id = o.id_motorista
             WHERE o.data BETWEEN ? AND ? AND m.sigla_cd = ?");
         $stmtOc->execute([$dataIniOc, $dataFimOc, $this->sigla_cd]);
         $ocorrencias = [];
@@ -1804,8 +1804,8 @@ class EscalaEngine {
         $dataFimEsc = date('Y-m-d', strtotime('+10 days', strtotime($dataStr)));
         $stmtEsc = $this->conn->prepare("
             SELECT e.id_motorista, e.data_escala, e.id_rota, COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00') as hs, COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as dur, COALESCE(e.atraso_minutos, 0) as atraso_minutos, r.is_pernoite
-            FROM escalas_MBEscala e
-            LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
+            FROM escalas_mbescala e
+            LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
             WHERE e.data_escala BETWEEN ? AND ? AND e.status_escala <> 'Cancelada' AND r.sigla_cd = ?
         ");
         $stmtEsc->execute([$dataIniEsc, $dataFimEsc, $this->sigla_cd]);
@@ -1910,7 +1910,7 @@ class EscalaEngine {
 
                 if ($isAutoPreencher) {
                     $pendencia = $this->conn->prepare(
-                        "SELECT e.id FROM escalas_MBEscala e JOIN rotas_MBEscala r ON e.id_rota = r.id
+                        "SELECT e.id FROM escalas_mbescala e JOIN rotas_mbescala r ON e.id_rota = r.id
                          WHERE e.id = ? AND e.data_escala = ? AND r.sigla_cd = ?
                            AND e.id_motorista IS NULL AND e.status_escala IN ('Prevista','Extra Pendente') FOR UPDATE"
                     );
@@ -1924,14 +1924,14 @@ class EscalaEngine {
                 if (!MotoristaElegibilidade::grupoRotaValido((string)$grExigido)) {
                     if ($isAutoPreencher) $diagnosticos[$idDiagnostico] = ['motivos' => ['GRUPO_ROTA_INVALIDO']];
                     $pendentes++;
-                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
+                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
                     continue;
                 }
 
                 $durRota = ProgramacaoViagem::duracao($rota);
                 if ($hsRota === null || $durRota === null) {
                     $pendentes++;
-                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
+                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
                     $this->conn->exec('RELEASE SAVEPOINT alloc_rota');
                     continue;
                 }
@@ -1943,7 +1943,7 @@ class EscalaEngine {
                 if ($this->impedimentoRepousoPlanejado($rota, $dataStr, $idPernoite) !== null) {
                     $pendentes++;
                     if ($isAutoPreencher) $diagnosticos[$idDiagnostico] = ['motivos'=>[JornadaPernoite::REPOUSO_NAO_COMPROVADO]];
-                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
+                    if (!$isAutoPreencher) $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")->execute([$rota['id'], $dataStr]);
                     $this->conn->exec('RELEASE SAVEPOINT alloc_rota');
                     continue;
                 }
@@ -2061,7 +2061,7 @@ class EscalaEngine {
                 if ($melhorMot) {
                     // GAP #6 FIX: Re-verificar status do motorista antes de persistir (optimistic lock)
                     $stmtRecheck = $this->conn->prepare(
-                        "SELECT id FROM motoristas_MBEscala WHERE id = ? AND status = 'Disponivel' FOR UPDATE"
+                        "SELECT id FROM motoristas_mbescala WHERE id = ? AND status = 'Disponivel' FOR UPDATE"
                     );
                     $stmtRecheck->execute([$melhorMot]);
                     if (!$stmtRecheck->fetch()) {
@@ -2073,7 +2073,7 @@ class EscalaEngine {
                     // No modo motorista não se troca um veículo já vinculado. Se existe,
                     // sua compatibilidade e setup continuam sendo requisitos de segurança.
                     if ($somenteMotoristas && !empty($rota['veiculo_atual'])) {
-                        $tipoVinculado = $this->conn->prepare('SELECT id_tipo_veiculo FROM veiculos_MBEscala WHERE id=? AND sigla_cd=?');
+                        $tipoVinculado = $this->conn->prepare('SELECT id_tipo_veiculo FROM veiculos_mbescala WHERE id=? AND sigla_cd=?');
                         $tipoVinculado->execute([$rota['veiculo_atual'], $this->sigla_cd]);
                         $tipo = $tipoVinculado->fetchColumn();
                         if (!$tipo || !$this->validarVeiculoDisponivel($rota['veiculo_atual'], $rota, $dataStr, $durRota, $rota['id_escala_existente'])
@@ -2087,10 +2087,10 @@ class EscalaEngine {
                     if ($isAutoPreencher) {
                         $escalaId = $rota['id_escala_existente'];
                         $statusAutomatico = 'Prevista';
-                        $this->conn->prepare("UPDATE escalas_MBEscala SET id_motorista = ?, status_escala = ? WHERE id = ?")
+                        $this->conn->prepare("UPDATE escalas_mbescala SET id_motorista = ?, status_escala = ? WHERE id = ?")
                             ->execute([$melhorMot, $statusAutomatico, $escalaId]);
                     } else {
-                        $ins = $this->conn->prepare("INSERT INTO escalas_MBEscala (id_motorista, id_rota, data_escala, status_escala) VALUES (?, ?, ?, 'Prevista')");
+                        $ins = $this->conn->prepare("INSERT INTO escalas_mbescala (id_motorista, id_rota, data_escala, status_escala) VALUES (?, ?, ?, 'Prevista')");
                         $ins->execute([$melhorMot, $rota['id'], $dataStr]);
                         $escalaId = $this->conn->lastInsertId();
                     }
@@ -2104,14 +2104,14 @@ class EscalaEngine {
                     $ajudanteOk = $this->validarAjudanteDisponivel($ajudanteId,
                         $rota, $dataStr, $escalaId);
                     if ($ajudanteId && $ajudanteOk) {
-                        $this->conn->prepare("UPDATE escalas_MBEscala SET id_ajudante = ? WHERE id = ?")
+                        $this->conn->prepare("UPDATE escalas_mbescala SET id_ajudante = ? WHERE id = ?")
                             ->execute([$ajudanteId, $escalaId]);
                     }
                     if ($veiculoId && !$this->validarVeiculoDisponivel($veiculoId, $rota, $dataStr, $durRota, $escalaId)) {
                         $veiculoId = null;
                     }
                     if ($veiculoId) {
-                        $tipoAtual = $this->conn->prepare('SELECT id_tipo_veiculo FROM veiculos_MBEscala WHERE id=? AND sigla_cd=?');
+                        $tipoAtual = $this->conn->prepare('SELECT id_tipo_veiculo FROM veiculos_mbescala WHERE id=? AND sigla_cd=?');
                         $tipoAtual->execute([$veiculoId, $this->sigla_cd]);
                         if (!$this->validarJornadaMaxima($melhorMot, $dataStr, $durRota, $tipoAtual->fetchColumn(), $rota, $escalaId)) $veiculoId = null;
                     }
@@ -2120,7 +2120,7 @@ class EscalaEngine {
                     }
                     if ($veiculoId) {
                         $statusAutomatico = $ajudanteOk ? 'Confirmada' : 'Prevista';
-                        $this->conn->prepare("UPDATE escalas_MBEscala SET id_veiculo = ?, status_escala = ? WHERE id = ?")
+                        $this->conn->prepare("UPDATE escalas_mbescala SET id_veiculo = ?, status_escala = ? WHERE id = ?")
                             ->execute([$veiculoId, $statusAutomatico, $escalaId]);
                     }
                     if ($veiculoId) $this->sincronizarAlocacaoVeiculo($escalaId);
@@ -2166,7 +2166,7 @@ class EscalaEngine {
                     // Mantém a rota pendente quando as folgas dispensam os candidatos.
                     $pendentes++;
                     if (!$isAutoPreencher) {
-                        $ins = $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
+                        $ins = $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
                         $ins->execute([$rota['id'], $dataStr]);
                     }
                 }
@@ -2186,7 +2186,7 @@ class EscalaEngine {
                     if ($isAutoPreencher) $diagnosticos[$idDiagnostico] = ['motivos'=>['FALHA_TECNICA_ALOCACAO']];
                     error_log("Erro alocando rota ID " . ($rota['id'] ?? '?') . ": " . $eRota->getMessage());
                     if (!$isAutoPreencher) {
-                        $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")
+                        $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')")
                             ->execute([$rota['id'], $dataStr]);
                     }
                 }
@@ -2227,7 +2227,7 @@ class EscalaEngine {
             else $this->conn->exec('SAVEPOINT mbescala_frota_automatica');
             try {
                 $cadastros = [];
-                foreach (['motoristas_MBEscala', 'veiculos_MBEscala', 'ajudantes_MBEscala'] as $tabela) {
+                foreach (['motoristas_mbescala', 'veiculos_mbescala', 'ajudantes_mbescala'] as $tabela) {
                     $lock = $this->conn->prepare("SELECT id FROM {$tabela} WHERE sigla_cd = ? ORDER BY id FOR UPDATE");
                     $lock->execute([$this->sigla_cd]);
                     $cadastros[$tabela] = count($lock->fetchAll(PDO::FETCH_ASSOC));
@@ -2236,7 +2236,7 @@ class EscalaEngine {
                     "SELECT e.id, e.id_rota, e.data_escala, e.atraso_minutos, r.is_pernoite, r.is_restrito, r.grupo_exigido,
                             COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) as horario_saida,
                             COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao_estimada_hs
-                     FROM escalas_MBEscala e JOIN rotas_MBEscala r ON e.id_rota = r.id
+                     FROM escalas_mbescala e JOIN rotas_mbescala r ON e.id_rota = r.id
                      WHERE e.data_escala = ? AND e.id_motorista IS NOT NULL AND e.id_veiculo IS NULL
                        AND e.status_escala <> 'Cancelada' AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' ORDER BY e.id FOR UPDATE"
                 );
@@ -2348,7 +2348,7 @@ class EscalaEngine {
         $rotas = array_keys($rotasPdf);
         sort($rotas, SORT_STRING);
         $confereRota = $this->conn->prepare('SELECT id, situacao, horario_saida, duracao_estimada_hs, grupo_exigido
-             FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+             FROM rotas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
         $cadastros = [];
         $terceirizadas = [];
         foreach ($rotas as $id) {
@@ -2381,9 +2381,9 @@ class EscalaEngine {
                    e.duracao_snapshot_hs AS duracao_estimada_hs,
                    e.hora_saida_manual, e.duracao_manual, e.atraso_minutos,
                    m.grupo, m.grupos_adicionais
-              FROM escalas_MBEscala e
-              LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-              LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
+              FROM escalas_mbescala e
+              LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+              LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
              WHERE e.data_escala = ? AND e.status_escala <> 'Cancelada' AND r.sigla_cd = ?
                AND e.id_rota IN ($marks) ORDER BY e.id FOR UPDATE"
         );
@@ -2416,7 +2416,7 @@ class EscalaEngine {
             $ajudanteOk = !$exigeAjudante || $this->validarAjudanteF05(1, $prev['id_ajudante']) === true;
             // Locks de recursos precedem a validação para que uma confirmação
             // concorrente não atribua motorista, veículo ou ajudante duas vezes.
-            foreach (['motoristas_MBEscala' => 'id_motorista', 'veiculos_MBEscala' => 'id_veiculo', 'ajudantes_MBEscala' => 'id_ajudante'] as $tabela => $campo) {
+            foreach (['motoristas_mbescala' => 'id_motorista', 'veiculos_mbescala' => 'id_veiculo', 'ajudantes_mbescala' => 'id_ajudante'] as $tabela => $campo) {
                 if (!$prev[$campo]) continue;
                 $lock = $this->conn->prepare("SELECT id FROM {$tabela} WHERE id = ? AND sigla_cd = ? FOR UPDATE");
                 $lock->execute([$prev[$campo], $this->sigla_cd]);
@@ -2429,7 +2429,7 @@ class EscalaEngine {
                 && $this->validarMotoristaDisponivel($prev['id_motorista'], $rotaEfetiva, $dataProcessada, $prev['id'])
                 && $this->validarVeiculoDisponivel($prev['id_veiculo'], $rotaEfetiva, $dataProcessada, $duracao, $prev['id'])
                 && $this->validarAjudanteDisponivel($prev['id_ajudante'], $rotaEfetiva, $dataProcessada, $prev['id'])) {
-                $this->conn->prepare("UPDATE escalas_MBEscala SET status_escala = 'Confirmada', confirmado_pdf = 1 WHERE id = ?")->execute([$prev['id']]);
+                $this->conn->prepare("UPDATE escalas_mbescala SET status_escala = 'Confirmada', confirmado_pdf = 1 WHERE id = ?")->execute([$prev['id']]);
                 $this->sincronizarAlocacaoVeiculo($prev['id']);
                 $confirmadas++;
             } else {
@@ -2440,8 +2440,8 @@ class EscalaEngine {
 
         foreach (array_keys($rotasPdf) as $idRotaPdf) {
             $chk = $this->conn->prepare(
-                "SELECT e.id FROM escalas_MBEscala e
-                 INNER JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
+                "SELECT e.id FROM escalas_mbescala e
+                 INNER JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
                  WHERE e.id_rota = ? AND e.data_escala = ? LIMIT 1"
             );
             $chk->execute([$this->sigla_cd, $idRotaPdf, $dataProcessada]);
@@ -2454,7 +2454,7 @@ class EscalaEngine {
                     continue;
                 }
                 $ins = $this->conn->prepare(
-                    "INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala, confirmado_pdf)
+                    "INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala, confirmado_pdf)
                      VALUES (?, ?, 'Extra Pendente', 1)"
                 );
                 $ins->execute([$idRotaPdf, $dataProcessada]);
@@ -2509,7 +2509,7 @@ class EscalaEngine {
     public function resolverAtribuicao($id_escala, $id_motorista, $forcar = false, $id_ajudante = null, array $pedido = []) {
         $stmt = $this->conn->prepare(
             "SELECT e.data_escala, e.id_veiculo, e.id_ajudante
-             FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
+             FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
              WHERE e.id = ?"
         );
         $stmt->execute([$this->sigla_cd, $id_escala]);
@@ -2534,11 +2534,11 @@ class EscalaEngine {
                    m.id as id_motorista, m.nome as motorista_nome, m.grupo,
                    a.id as id_ajudante, a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa,
                    v.id as id_veiculo_db, v.placa as veiculo_placa
-            FROM escalas_MBEscala e
-            LEFT JOIN rotas_MBEscala r      ON e.id_rota      = r.id
-            LEFT JOIN motoristas_MBEscala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
-            LEFT JOIN ajudantes_MBEscala a  ON e.id_ajudante = a.id AND a.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
-            LEFT JOIN veiculos_MBEscala v   ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
+            FROM escalas_mbescala e
+            LEFT JOIN rotas_mbescala r      ON e.id_rota      = r.id
+            LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
+            LEFT JOIN ajudantes_mbescala a  ON e.id_ajudante = a.id AND a.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
+            LEFT JOIN veiculos_mbescala v   ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
             WHERE e.data_escala BETWEEN ? AND ?
               AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
             ORDER BY e.data_escala ASC, m.nome ASC
@@ -2560,8 +2560,8 @@ class EscalaEngine {
         $idRota = $rota['id_rota'] ?? $rota['id'] ?? null;
         $stmtPerfil = $this->conn->prepare(
             'SELECT id, grupo, grupos_adicionais, status, dia_folga_semanal, folga_ref_data
-             FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ?
-               AND (? IS NULL OR EXISTS (SELECT 1 FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ?))' . $this->leituraAtual()
+             FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ?
+               AND (? IS NULL OR EXISTS (SELECT 1 FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?))' . $this->leituraAtual()
         );
         $stmtPerfil->execute([$id_motorista, $this->sigla_cd, $idRota, $idRota, $this->sigla_cd]);
         $perfil = $stmtPerfil->fetch(PDO::FETCH_ASSOC);
@@ -2588,7 +2588,7 @@ class EscalaEngine {
         // sem flag pernoite. Intervalos explícitos antigos podem continuar ativos.
         $stmtOc = $this->conn->prepare(
             "SELECT data, tipo, hora_inicio, hora_fim, starts_at, ends_at
-             FROM ocorrencias_MBEscala WHERE id_motorista IN ($marksPessoa)
+             FROM ocorrencias_mbescala WHERE id_motorista IN ($marksPessoa)
                AND (data BETWEEN DATE_SUB(?, INTERVAL 1 DAY) AND ?
                     OR (tipo = 'Folga' AND (starts_at IS NOT NULL OR ends_at IS NOT NULL)))" . $this->leituraAtual()
         );
@@ -2644,8 +2644,8 @@ class EscalaEngine {
         // 1. Veiculo existe, pertence ao CD atual e esta disponivel?
         $stmtV = $this->conn->prepare(
             "SELECT v.id, v.status, t.tempo_setup_minutos, t.tempo_carregamento_minutos
-             FROM veiculos_MBEscala v
-             JOIN tipos_veiculo_MBEscala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
+             FROM veiculos_mbescala v
+             JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
              WHERE v.id = ?
                AND v.sigla_cd = ?
                AND v.status = 'Disponivel'" . $lockSql
@@ -2661,8 +2661,8 @@ class EscalaEngine {
         if ($id_rota) {
             $stmtHab = $this->conn->prepare(
                 "SELECT vr.id_veiculo
-                 FROM veiculo_rotas_MBEscala vr
-                 INNER JOIN rotas_MBEscala r
+                 FROM veiculo_rotas_mbescala vr
+                 INNER JOIN rotas_mbescala r
                     ON r.id = vr.id_rota
                    AND r.sigla_cd = ?
                  WHERE vr.id_veiculo = ? AND vr.id_rota = ?" . $lockSql
@@ -2682,7 +2682,7 @@ class EscalaEngine {
         $fim = $janela['fim']->format('Y-m-d H:i:s');
         $inicio = $janela['inicio']->format('Y-m-d H:i:s');
         $stmtParada = $this->conn->prepare(
-            'SELECT id FROM veiculos_paradas_MBEscala WHERE id_veiculo = ? AND data_inicio < ? AND data_fim > ? LIMIT 1'
+            'SELECT id FROM veiculos_paradas_mbescala WHERE id_veiculo = ? AND data_inicio < ? AND data_fim > ? LIMIT 1'
             . $lockSql
         );
         $stmtParada->execute([$id_veiculo, $fim, $inicio]);
@@ -2691,11 +2691,11 @@ class EscalaEngine {
         $inicioSql = OcupacaoVeiculo::inicioSql();
         $fimSql = OcupacaoVeiculo::fimSql($this->conn instanceof PDO ? $this->conn : null);
         $stmtConf = $this->conn->prepare(
-            "SELECT e.id FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-             JOIN veiculos_MBEscala v ON e.id_veiculo = v.id
-             JOIN tipos_veiculo_MBEscala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
-             LEFT JOIN atrasos_MBEscala ar ON ar.id_escala = e.id
+            "SELECT e.id FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+             JOIN veiculos_mbescala v ON e.id_veiculo = v.id
+             JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
+             LEFT JOIN atrasos_mbescala ar ON ar.id_escala = e.id
              WHERE e.id_veiculo = ? AND (? IS NULL OR e.id <> ?)
                AND e.status_escala <> 'Cancelada' AND $inicioSql < ? AND $fimSql > ? LIMIT 1" . $lockSql
         );
@@ -2728,22 +2728,22 @@ class EscalaEngine {
             "SELECT e.id_veiculo, e.data_escala, e.status_escala,
                     COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) AS hora_saida,
                     COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-             LEFT JOIN motoristas_MBEscala m ON e.id_rota IS NULL AND m.id = e.id_motorista
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+             LEFT JOIN motoristas_mbescala m ON e.id_rota IS NULL AND m.id = e.id_motorista
              WHERE e.id = ? AND COALESCE(r.sigla_cd, m.sigla_cd) = ? FOR UPDATE"
         );
         $stmt->execute([$idEscala, $this->sigla_cd]);
         $escala = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$escala) throw new LogicException('Escala não encontrada para sincronizar a projeção da frota.');
         if (!$escala['id_veiculo']) {
-            $this->conn->prepare("UPDATE alocacoes_veiculo_MBEscala SET status = 'Pendente'
+            $this->conn->prepare("UPDATE alocacoes_veiculo_mbescala SET status = 'Pendente'
                 WHERE id_escala = ? AND status <> 'Pendente'")->execute([$idEscala]);
             return;
         }
         $status = $escala['status_escala'] === 'Cancelada' ? 'Cancelado' : 'Alocado';
         $this->conn->prepare(
-            "INSERT INTO alocacoes_veiculo_MBEscala
+            "INSERT INTO alocacoes_veiculo_mbescala
                 (id_escala, id_veiculo, data_alocacao, hora_saida_planejada, duracao_planejada, status)
              VALUES (?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE id_veiculo = VALUES(id_veiculo), data_alocacao = VALUES(data_alocacao),
@@ -2760,8 +2760,8 @@ class EscalaEngine {
                     r.grupo_exigido, r.is_restrito, r.is_pernoite,
                     e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
                     r.horario_saida,r.duracao_estimada_hs
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r
                 ON r.id = e.id_rota
                AND r.sigla_cd = ?
              WHERE e.id = ?
@@ -2786,8 +2786,8 @@ class EscalaEngine {
 
         $stmtVeic = $this->conn->prepare(
             "SELECT v.id, v.id_tipo_veiculo, t.tempo_carregamento_minutos, t.tempo_setup_minutos
-             FROM veiculos_MBEscala v
-             LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+             FROM veiculos_mbescala v
+             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
              WHERE v.id = ? AND v.sigla_cd = ?
              FOR UPDATE"
         );
@@ -2802,7 +2802,7 @@ class EscalaEngine {
             'grupo_exigido' => $esc['grupo_exigido'], 'is_restrito' => $esc['is_restrito'],
             'is_pernoite' => $esc['is_pernoite']];
         if ($esc['id_motorista']) {
-            $lock = $this->conn->prepare('SELECT id FROM motoristas_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+            $lock = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
             $lock->execute([$esc['id_motorista'], $this->sigla_cd]);
             if (!$lock->fetchColumn() || !$this->validarMotoristaDisponivel($esc['id_motorista'], $rotaEfetiva, $data_escala, $id_escala)) {
                 throw new InvalidArgumentException('Motorista indisponível para a escala.');
@@ -2814,7 +2814,7 @@ class EscalaEngine {
             }
         }
         if ($esc['id_ajudante']) {
-            $lock = $this->conn->prepare('SELECT id FROM ajudantes_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+            $lock = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
             $lock->execute([$esc['id_ajudante'], $this->sigla_cd]);
             if (!$lock->fetchColumn() || !$this->validarAjudanteDisponivel($esc['id_ajudante'], $rotaEfetiva, $data_escala, $id_escala)) {
                 throw new InvalidArgumentException('Ajudante indisponível para a escala.');
@@ -2846,7 +2846,7 @@ class EscalaEngine {
 
         try {
             $esc = $this->avaliarAlocacaoVeiculo($id_escala, $id_veiculo, $data_escala)['escala'];
-            $this->conn->prepare('UPDATE escalas_MBEscala SET id_veiculo = ? WHERE id = ?')
+            $this->conn->prepare('UPDATE escalas_mbescala SET id_veiculo = ? WHERE id = ?')
                 ->execute([$id_veiculo, $id_escala]);
             $this->sincronizarAlocacaoVeiculo($id_escala);
             if ((string)($esc['id_veiculo'] ?? '') !== (string)$id_veiculo) {
@@ -2855,7 +2855,7 @@ class EscalaEngine {
                     ['id_veiculo' => $esc['id_veiculo']], ['id_veiculo' => $id_veiculo], 'Alocação separada validada.');
             }
             if ($esc['status_escala'] === 'Prevista') {
-                $this->conn->prepare("UPDATE escalas_MBEscala SET status_escala = 'Confirmada' WHERE id = ?")
+                $this->conn->prepare("UPDATE escalas_mbescala SET status_escala = 'Confirmada' WHERE id = ?")
                     ->execute([$id_escala]);
             }
 
@@ -2888,11 +2888,11 @@ class EscalaEngine {
         try {
             $stmtEsc = $this->conn->prepare(
                 "SELECT e.id, e.id_veiculo, e.status_escala
-                 FROM escalas_MBEscala e
-                 LEFT JOIN rotas_MBEscala r
+                 FROM escalas_mbescala e
+                 LEFT JOIN rotas_mbescala r
                     ON r.id = e.id_rota
                    AND r.sigla_cd = ?
-                 LEFT JOIN motoristas_MBEscala m
+                 LEFT JOIN motoristas_mbescala m
                     ON m.id = e.id_motorista
                  WHERE e.id = ?
                    AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
@@ -2914,7 +2914,7 @@ class EscalaEngine {
             }
 
             $stmtLegacy = $this->conn->prepare(
-                "UPDATE escalas_MBEscala
+                "UPDATE escalas_mbescala
                  SET id_veiculo = NULL,
                      status_escala = IF(status_escala = 'Confirmada', 'Extra Pendente', status_escala)
                  WHERE id = ?"
@@ -2958,7 +2958,7 @@ class EscalaEngine {
         $motoristaId = $programacaoIncompleta ? null : $this->buscarMotoristaValido($rota, $dataStr);
 
         if (!$motoristaId) {
-            $ins = $this->conn->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
+            $ins = $this->conn->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
             $ins->execute([$rota['id'], $dataStr]);
             $pendencia = ['escala_id' => $this->conn->lastInsertId(), 'motorista' => 'Pendente', 'veiculo' => 'Pendente', 'status' => 'Extra Pendente'];
             if ($programacaoIncompleta) $pendencia['codigo'] = 'PROGRAMACAO_INSUFICIENTE';
@@ -2966,7 +2966,7 @@ class EscalaEngine {
             return $pendencia;
         }
 
-        $ins = $this->conn->prepare("INSERT INTO escalas_MBEscala (id_motorista, id_rota, data_escala, status_escala) VALUES (?, ?, ?, 'Prevista')");
+        $ins = $this->conn->prepare("INSERT INTO escalas_mbescala (id_motorista, id_rota, data_escala, status_escala) VALUES (?, ?, ?, 'Prevista')");
         $ins->execute([$motoristaId, $rota['id'], $dataStr]);
         $escalaId = $this->conn->lastInsertId();
 
@@ -2977,7 +2977,7 @@ class EscalaEngine {
             ? 'Prevista'
             : ($veiculoId ? 'Confirmada' : 'Prevista');
         if ($veiculoId) {
-            $this->conn->prepare("UPDATE escalas_MBEscala SET id_veiculo = ?, status_escala = ? WHERE id = ?")
+            $this->conn->prepare("UPDATE escalas_mbescala SET id_veiculo = ?, status_escala = ? WHERE id = ?")
                 ->execute([$veiculoId, $statusAutomatico, $escalaId]);
         }
 
@@ -3017,7 +3017,7 @@ class EscalaEngine {
         }
         // Leitura corrente, não o snapshot de uma transação REPEATABLE READ.
         // O motor já bloqueia os recursos do CD antes de começar a alocar.
-        $stmt = $this->conn->prepare('SELECT id, posicao_fila FROM motoristas_MBEscala WHERE sigla_cd = ? ORDER BY id FOR UPDATE');
+        $stmt = $this->conn->prepare('SELECT id, posicao_fila FROM motoristas_mbescala WHERE sigla_cd = ? ORDER BY id FOR UPDATE');
         $stmt->execute([$this->sigla_cd]);
         $posicoes = [];
         $maximo = null;
@@ -3047,7 +3047,7 @@ class EscalaEngine {
         }
         $casos = implode(' ', array_fill(0, count($idsInt), 'WHEN ? THEN ?'));
         $marcas = implode(',', array_fill(0, count($idsInt), '?'));
-        $update = $this->conn->prepare("UPDATE motoristas_MBEscala SET posicao_fila = CASE id {$casos} ELSE posicao_fila END WHERE sigla_cd = ? AND id IN ({$marcas})");
+        $update = $this->conn->prepare("UPDATE motoristas_mbescala SET posicao_fila = CASE id {$casos} ELSE posicao_fila END WHERE sigla_cd = ? AND id IN ({$marcas})");
         // Falhas devem subir para o rollback da transação diária; nunca
         // repetir silenciosamente uma gravação que pode ter sido efetuada.
         $update->execute([...$params, $this->sigla_cd, ...$idsInt]);
@@ -3060,8 +3060,8 @@ class EscalaEngine {
         // BUG-A3 FIX: Usar UPDATE atômico para evitar race condition
         // SELECT FOR UPDATE trava a linha e garante que MAX é calculado atomicamente
         $this->conn->prepare(
-            "UPDATE motoristas_MBEscala SET posicao_fila = (
-                SELECT max_pos FROM (SELECT COALESCE(MAX(posicao_fila), 0) + 1 AS max_pos FROM motoristas_MBEscala WHERE sigla_cd = ?) AS sub
+            "UPDATE motoristas_mbescala SET posicao_fila = (
+                SELECT max_pos FROM (SELECT COALESCE(MAX(posicao_fila), 0) + 1 AS max_pos FROM motoristas_mbescala WHERE sigla_cd = ?) AS sub
             ) WHERE id = ?"
         )->execute([$this->sigla_cd, $id_motorista]);
     }
@@ -3073,16 +3073,16 @@ class EscalaEngine {
         $motivos = [];
         $motorista = null;
         if ($id_escala_ignorada) {
-            $stmt = $this->conn->prepare('SELECT e.id_motorista FROM escalas_MBEscala e
-                JOIN rotas_MBEscala r ON e.id_rota = r.id AND r.sigla_cd = ?
+            $stmt = $this->conn->prepare('SELECT e.id_motorista FROM escalas_mbescala e
+                JOIN rotas_mbescala r ON e.id_rota = r.id AND r.sigla_cd = ?
                 WHERE e.id = ? AND e.id_rota = ? AND e.data_escala = ?');
             $stmt->execute([$this->sigla_cd, $id_escala_ignorada, $id_rota, $dataStr]);
             $motorista = $stmt->fetchColumn();
         }
         $candidatos = $this->conn->prepare(
-            "SELECT v.id, v.id_tipo_veiculo FROM veiculos_MBEscala v
-             JOIN veiculo_rotas_MBEscala vr ON v.id = vr.id_veiculo
-             JOIN rotas_MBEscala r ON vr.id_rota = r.id AND r.sigla_cd = v.sigla_cd
+            "SELECT v.id, v.id_tipo_veiculo FROM veiculos_mbescala v
+             JOIN veiculo_rotas_mbescala vr ON v.id = vr.id_veiculo
+             JOIN rotas_mbescala r ON vr.id_rota = r.id AND r.sigla_cd = v.sigla_cd
              WHERE r.id = ? AND v.status = 'Disponivel' AND v.sigla_cd = ?
              ORDER BY CASE vr.prioridade WHEN 'Primaria' THEN 1 WHEN 'Secundaria' THEN 2 ELSE 3 END, v.id"
         );
@@ -3117,7 +3117,7 @@ class EscalaEngine {
 
     public function registrarAuditoria($id_escala, $id_usuario, $username, $acao,
                                       $antes = [], $depois = [], $motivo = null) {
-        $sql = "INSERT INTO escalas_auditoria_MBEscala (
+        $sql = "INSERT INTO escalas_auditoria_mbescala (
             id_escala, id_usuario, username, acao,
             id_motorista_de, id_motorista_para,
             id_veiculo_de, id_veiculo_para,
@@ -3153,12 +3153,12 @@ class EscalaEngine {
 
     public function gerarPrevisaoMalha($mesAno) {
         // Pega as rotas do CD
-        $stmtRotas = $this->conn->prepare("SELECT * FROM rotas_MBEscala WHERE sigla_cd = ? AND situacao = 'Ativa'");
+        $stmtRotas = $this->conn->prepare("SELECT * FROM rotas_mbescala WHERE sigla_cd = ? AND situacao = 'Ativa'");
         $stmtRotas->execute([$this->sigla_cd]);
         $rotas = $stmtRotas->fetchAll(PDO::FETCH_ASSOC);
 
         // Pega motoristas ativos
-        $stmtMot = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_MBEscala WHERE sigla_cd = ? AND status = 'Disponivel' AND grupo NOT IN ('Inspecao','Treinamento Truck','Treinamento Carreta')");
+        $stmtMot = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_mbescala WHERE sigla_cd = ? AND status = 'Disponivel' AND grupo NOT IN ('Inspecao','Treinamento Truck','Treinamento Carreta')");
         $stmtMot->execute([$this->sigla_cd]);
         $totalMotoristasDisponiveis = intval($stmtMot->fetchColumn());
 

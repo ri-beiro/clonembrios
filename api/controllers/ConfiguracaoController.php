@@ -42,7 +42,7 @@ class ConfiguracaoController {
     }
 
     private function obter() {
-        $stmt = $this->conn->prepare("SELECT * FROM configuracoes_cd_MBEscala WHERE sigla_cd = ? LIMIT 1");
+        $stmt = $this->conn->prepare("SELECT * FROM configuracoes_cd_mbescala WHERE sigla_cd = ? LIMIT 1");
         $stmt->execute([$this->sigla_cd]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -181,7 +181,7 @@ class ConfiguracaoController {
             || array_key_exists('origem_lat', $data)
             || array_key_exists('origem_lon', $data);
 
-        $oldStmt = $this->conn->prepare('SELECT origem_endereco, origem_lat, origem_lon, origem_atualizada_at, folgas_por_semana FROM configuracoes_cd_MBEscala WHERE sigla_cd = ? LIMIT 1');
+        $oldStmt = $this->conn->prepare('SELECT origem_endereco, origem_lat, origem_lon, origem_atualizada_at, folgas_por_semana FROM configuracoes_cd_mbescala WHERE sigla_cd = ? LIMIT 1');
         $oldStmt->execute([$this->sigla_cd]);
         $old = $oldStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 
@@ -225,7 +225,7 @@ class ConfiguracaoController {
             : ($old['origem_atualizada_at'] ?? null);
 
         $stmt = $this->conn->prepare("
-            INSERT INTO configuracoes_cd_MBEscala (
+            INSERT INTO configuracoes_cd_mbescala (
                 sigla_cd, origem_endereco, origem_lat, origem_lon, origem_atualizada_at,
                 folga_domingo_garantida, max_domingos_trabalhados_mes,
                 reserva_domingo, reserva_segunda, reserva_terca, reserva_quarta, reserva_quinta, reserva_sexta, reserva_sabado

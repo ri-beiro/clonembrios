@@ -83,11 +83,11 @@ final class TreinamentosController {
                    COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) AS hora_saida,
                    COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao,
                    COALESCE(e.atraso_minutos, 0) AS atraso
-            FROM acompanhamentos_treinamento_MBEscala a
-            JOIN motoristas_MBEscala t ON t.id=a.id_treinando AND t.sigla_cd=a.sigla_cd
-            LEFT JOIN motoristas_MBEscala m ON m.id=a.id_titular AND m.sigla_cd=a.sigla_cd
-            LEFT JOIN escalas_MBEscala e ON e.id=a.id_escala
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=a.sigla_cd
+            FROM acompanhamentos_treinamento_mbescala a
+            JOIN motoristas_mbescala t ON t.id=a.id_treinando AND t.sigla_cd=a.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=a.id_titular AND m.sigla_cd=a.sigla_cd
+            LEFT JOIN escalas_mbescala e ON e.id=a.id_escala
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=a.sigla_cd
             WHERE a.sigla_cd=? AND a.data BETWEEN ? AND ? ORDER BY a.data, t.nome, a.id");
         $q->execute([$this->sigla_cd, $de->format('Y-m-d'), $ate->format('Y-m-d')]);
         $items = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -143,7 +143,7 @@ final class TreinamentosController {
         try {
             $this->conn->beginTransaction();
             $pessoas = $this->conn->prepare('SELECT id, grupo, status, grupos_adicionais, dia_folga_semanal, folga_ref_data
-                FROM motoristas_MBEscala WHERE sigla_cd=? AND id IN (?,?) ORDER BY id FOR UPDATE');
+                FROM motoristas_mbescala WHERE sigla_cd=? AND id IN (?,?) ORDER BY id FOR UPDATE');
             $pessoas->execute([$this->sigla_cd, $id, $titular ?? $id]);
             $cadastros = $pessoas->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
             $treinando = $cadastros[$id] ?? null;
@@ -160,7 +160,7 @@ final class TreinamentosController {
                 $q = $this->conn->prepare("SELECT r.is_pernoite, r.grupo_exigido, r.is_restrito, COALESCE(e.atraso_minutos,0) AS atraso,
                         COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida) AS hora_saida,
                         COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao
-                    FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
+                    FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
                     WHERE e.id=? AND e.id_motorista=? AND e.data_escala=?
                       AND e.status_escala NOT IN ('Cancelada','Extra Pendente') FOR UPDATE");
                 $q->execute([$this->sigla_cd, $idEscala, $titular, $de->format('Y-m-d')]);
@@ -172,23 +172,23 @@ final class TreinamentosController {
                 }
             }
             $lookup = $this->conn->prepare('SELECT id, id_treinando, id_titular, id_escala, data, observacao
-                FROM acompanhamentos_treinamento_MBEscala WHERE sigla_cd=? AND id_treinando=? AND data BETWEEN ? AND ? FOR UPDATE');
+                FROM acompanhamentos_treinamento_mbescala WHERE sigla_cd=? AND id_treinando=? AND data BETWEEN ? AND ? FOR UPDATE');
             $lookup->execute([$this->sigla_cd, $id, $de->format('Y-m-d'), $ate->format('Y-m-d')]);
             $anteriores = array_column($lookup->fetchAll(PDO::FETCH_ASSOC), null, 'data');
             $incluidos = 0;
             $removidos = 0;
             $ignorados = [];
             if (!$salvar) {
-                $delete = $this->conn->prepare('DELETE FROM acompanhamentos_treinamento_MBEscala WHERE sigla_cd=? AND id=?');
+                $delete = $this->conn->prepare('DELETE FROM acompanhamentos_treinamento_mbescala WHERE sigla_cd=? AND id=?');
                 foreach ($anteriores as $antes) {
                     $this->auditar((int)$antes['id'], 'removeu', $antes, null);
                     $delete->execute([$this->sigla_cd, $antes['id']]);
                     $removidos += $delete->rowCount();
                 }
             } else {
-                $insert = $this->conn->prepare('INSERT INTO acompanhamentos_treinamento_MBEscala
+                $insert = $this->conn->prepare('INSERT INTO acompanhamentos_treinamento_mbescala
                     (sigla_cd,id_treinando,id_titular,id_escala,data,observacao) VALUES (?,?,?,?,?,?)');
-                $update = $this->conn->prepare('UPDATE acompanhamentos_treinamento_MBEscala
+                $update = $this->conn->prepare('UPDATE acompanhamentos_treinamento_mbescala
                     SET id_titular=?, id_escala=?, observacao=? WHERE sigla_cd=? AND id=?');
                 $obs = trim($obs) ?: null;
                 $janelas = [];
@@ -244,7 +244,7 @@ final class TreinamentosController {
     }
 
     private function auditar(int $id, string $acao, ?array $antes, ?array $depois): void {
-        $q = $this->conn->prepare('INSERT INTO acompanhamentos_treinamento_auditoria_MBEscala
+        $q = $this->conn->prepare('INSERT INTO acompanhamentos_treinamento_auditoria_mbescala
             (sigla_cd,id_acompanhamento,id_usuario,username,acao,antes,depois) VALUES (?,?,?,?,?,?,?)');
         $q->execute([$this->sigla_cd, $id, $_SESSION['user_id'] ?? null, $_SESSION['username'] ?? null, $acao,
             $antes ? json_encode($antes, JSON_THROW_ON_ERROR) : null,
@@ -278,14 +278,14 @@ final class TreinamentosController {
     private function impedimentos(array $janelas): array {
         if (!$janelas) return [];
         $q = $this->conn->prepare("SELECT j.chave,
-            EXISTS(SELECT 1 FROM ocorrencias_MBEscala o WHERE o.id_motorista=j.id_motorista
+            EXISTS(SELECT 1 FROM ocorrencias_mbescala o WHERE o.id_motorista=j.id_motorista
                 AND o.tipo IN ('Folga','Folga Semanal','Atestado','Ferias','Licenca/Afastamento','Declaracao_Horas')
                 AND COALESCE(o.starts_at,TIMESTAMP(o.data,o.hora_inicio),TIMESTAMP(o.data)) < j.fim
                 AND COALESCE(o.ends_at,CASE WHEN o.tipo='Folga' AND o.hora_fim<=o.hora_inicio
                         THEN DATE_ADD(TIMESTAMP(o.data,o.hora_fim),INTERVAL 1 DAY)
                         WHEN o.tipo='Declaracao_Horas' AND (o.hora_inicio IS NULL OR o.hora_fim<=o.hora_inicio) THEN NULL
                         ELSE TIMESTAMP(o.data,o.hora_fim) END,DATE_ADD(TIMESTAMP(o.data),INTERVAL 1 DAY)) > j.inicio) AS ocorrencia,
-            EXISTS(SELECT 1 FROM escalas_MBEscala e WHERE e.id_motorista=j.id_motorista AND e.id_rota IS NOT NULL
+            EXISTS(SELECT 1 FROM escalas_mbescala e WHERE e.id_motorista=j.id_motorista AND e.id_rota IS NOT NULL
                 AND e.data_escala BETWEEN j.dia_inicio AND j.dia_fim
                 AND e.status_escala NOT IN ('Cancelada','Extra Pendente')) AS escala
             FROM JSON_TABLE(?, '$[*]' COLUMNS(

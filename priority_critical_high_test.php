@@ -29,15 +29,15 @@ class VehicleFakeStmt {
     public function __construct(private VehicleFakeDb $db,private string $sql){}
     public function execute(?array $p=null): bool {
         $p=$p??[];$this->idx=0;$this->rows=[];
-        if (str_contains($this->sql,'FROM veiculos_MBEscala v')) {
+        if (str_contains($this->sql,'FROM veiculos_mbescala v')) {
             if (($p[0]??null)===$this->db->id && ($p[1]??null)===$this->db->cd && $this->db->disponivel) {
                 $this->rows=[['id'=>$this->db->id,'status'=>'Disponivel','tempo_setup_minutos'=>60,'tempo_carregamento_minutos'=>30]];
             }
-        } elseif (str_contains($this->sql,'FROM veiculos_paradas_MBEscala')) {
+        } elseif (str_contains($this->sql,'FROM veiculos_paradas_mbescala')) {
             $this->rows=[[0=>$this->db->emManutencao?1:0]];
-        } elseif (str_contains($this->sql,'FROM veiculo_rotas_MBEscala')) {
+        } elseif (str_contains($this->sql,'FROM veiculo_rotas_mbescala')) {
             $this->rows=[[0=>($this->db->rotaAutorizada && ($p[0]??null)===$this->db->cd && ($p[2]??null)==='R1')?1:0]];
-        } elseif (str_contains($this->sql,'FROM escalas_MBEscala e')) {
+        } elseif (str_contains($this->sql,'FROM escalas_mbescala e')) {
             $ignorada=$p[1]??null;
             $this->rows=[[0=>$this->db->ocupada && $ignorada!==$this->db->escalaId?1:0]];
         } else {throw new RuntimeException('SQL inesperado:'.$this->sql);}

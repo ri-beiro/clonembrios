@@ -5,7 +5,7 @@ declare(strict_types=1);
 final class ExecucaoTemporal
 {
     public const FUSO = 'America/Sao_Paulo';
-    private const TABELA = 'execucao_temporal_eventos_MBEscala';
+    private const TABELA = 'execucao_temporal_eventos_mbescala';
     private static ?WeakMap $tabelas = null;
 
     public function __construct(private readonly PDO $db, private readonly string $cd)
@@ -166,7 +166,7 @@ final class ExecucaoTemporal
                 'ocorrido_em'=>$pedidoOcorrido],
         ];
         if ($vigente === null) {
-            $stmt = $this->db->prepare('SELECT * FROM atrasos_MBEscala WHERE id_escala=?');
+            $stmt = $this->db->prepare('SELECT * FROM atrasos_mbescala WHERE id_escala=?');
             $stmt->execute([$id]);
             $legado = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($legado) $dados['legado_sem_proveniencia'] = $legado;

@@ -61,7 +61,7 @@ final class OffloadCxsImportacaoService
 
     private function carregarEstado(bool $travar): array
     {
-        $stmt = $this->conn->prepare('SELECT DISTINCT sigla_loja FROM pegada_cache_MBEscala WHERE sigla_cd = ?');
+        $stmt = $this->conn->prepare('SELECT DISTINCT sigla_loja FROM pegada_cache_mbescala WHERE sigla_cd = ?');
         $stmt->execute([$this->cd]);
         $existentes = [];
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $sigla) {
@@ -136,7 +136,7 @@ final class OffloadCxsImportacaoService
             if (!hash_equals($plano['token'], $token)) {
                 throw new RuntimeException('Cadastro de lojas modificado desde a previa. Atualize antes de salvar CXS.');
             }
-            $stmtUsr = $this->conn->prepare('SELECT id FROM usuarios_MBEscala WHERE username = ? LIMIT 1');
+            $stmtUsr = $this->conn->prepare('SELECT id FROM usuarios_mbescala WHERE username = ? LIMIT 1');
             $stmtUsr->execute([$this->usuario]);
             $idUsuario = $stmtUsr->fetchColumn();
             $idUsuario = $idUsuario === false ? null : (int)$idUsuario;

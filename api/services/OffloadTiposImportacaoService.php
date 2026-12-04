@@ -121,7 +121,7 @@ final class OffloadTiposImportacaoService
         foreach ($this->conn->query($sqlTipos)->fetchAll(PDO::FETCH_ASSOC) as $tipo) {
             $tipos[(string)$tipo['nome']] = ['id' => (int)$tipo['id'], 'ativo' => (int)$tipo['ativo'] === 1];
         }
-        $stmt = $this->conn->prepare('SELECT DISTINCT sigla_loja FROM pegada_cache_MBEscala WHERE sigla_cd = ?');
+        $stmt = $this->conn->prepare('SELECT DISTINCT sigla_loja FROM pegada_cache_mbescala WHERE sigla_cd = ?');
         $stmt->execute([$this->cd]);
         $cache = [];
         foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $codigo) $cache[strtoupper((string)$codigo)] = true;
@@ -193,7 +193,7 @@ final class OffloadTiposImportacaoService
             if (!hash_equals($plano['token'], $token)) {
                 throw new RuntimeException('Cadastro ou regras alterados desde a previa. Recarregue a planilha.');
             }
-            $usuario = $this->conn->prepare('SELECT id FROM usuarios_MBEscala WHERE username = ? LIMIT 1');
+            $usuario = $this->conn->prepare('SELECT id FROM usuarios_mbescala WHERE username = ? LIMIT 1');
             $usuario->execute([$this->usuario]);
             $autor = $usuario->fetchColumn();
             $autor = $autor === false ? null : (int)$autor;

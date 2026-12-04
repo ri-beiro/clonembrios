@@ -57,7 +57,7 @@ final class OffloadRotaService
             $this->conn->beginTransaction();
             // Ordem de lock: rota, cache, cadastro/regra, escalas futuras.
             $rota = $this->buscarRota($id, true);
-            $lockCache = $this->conn->prepare('SELECT id_rota FROM pegada_cache_MBEscala WHERE sigla_cd = ? FOR UPDATE');
+            $lockCache = $this->conn->prepare('SELECT id_rota FROM pegada_cache_mbescala WHERE sigla_cd = ? FOR UPDATE');
             $lockCache->execute([$this->cd]);
             $lockCache->fetchAll(PDO::FETCH_ASSOC);
             if ($lote) self::validarCaixasLote($rota);
@@ -72,7 +72,7 @@ final class OffloadRotaService
             }
             // Duracao e snapshot da descarga pertencem a mesma transacao.
             // Sequencia, datas e horarios originais das paradas sao preservados.
-            $stmt = $this->conn->prepare('UPDATE rotas_MBEscala
+            $stmt = $this->conn->prepare('UPDATE rotas_mbescala
                 SET duracao_estimada_hs = ?, tempo_jornada_total_minutos = ?, tempo_jornada_total_hm = ?, paradas_json = ?
                 WHERE id = ? AND sigla_cd = ?');
             $stmt->execute([
@@ -125,7 +125,7 @@ final class OffloadRotaService
         if ($id === '' || strlen($id) > 50 || !preg_match('/^[A-Za-z0-9_-]+$/D', $id)) {
             throw new InvalidArgumentException('Codigo de rota invalido.');
         }
-        $stmt = $this->conn->prepare('SELECT * FROM rotas_MBEscala WHERE sigla_cd = ? AND id = ?'
+        $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd = ? AND id = ?'
             . ($lock ? ' FOR UPDATE' : ''));
         $stmt->execute([$this->cd, $id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);

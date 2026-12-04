@@ -21,7 +21,7 @@ class AjudantesController {
         if ($method === 'GET' && $action === 'listar') {
             $stmt = $this->conn->prepare(
                 'SELECT id, identificacao, empresa, sigla_cd
-                 FROM ajudantes_MBEscala
+                 FROM ajudantes_mbescala
                  WHERE sigla_cd = ?
                  ORDER BY identificacao ASC'
             );
@@ -56,7 +56,7 @@ class AjudantesController {
             try {
                 $this->conn->beginTransaction();
                 if ($id) {
-                    $owner = $this->conn->prepare('SELECT id FROM ajudantes_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                    $owner = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                     $owner->execute([$id, $this->sigla_cd]);
                     if (!$owner->fetchColumn()) {
                         $this->conn->rollBack();
@@ -65,14 +65,14 @@ class AjudantesController {
                         return;
                     }
                     $stmt = $this->conn->prepare(
-                        'UPDATE ajudantes_MBEscala
+                        'UPDATE ajudantes_mbescala
                          SET identificacao = ?, empresa = ?
                          WHERE id = ? AND sigla_cd = ?'
                     );
                     $stmt->execute([$identificacao, $empresa, $id, $this->sigla_cd]);
                 } else {
                     $stmt = $this->conn->prepare(
-                        'INSERT INTO ajudantes_MBEscala (identificacao, empresa, sigla_cd)
+                        'INSERT INTO ajudantes_mbescala (identificacao, empresa, sigla_cd)
                          VALUES (?, ?, ?)'
                     );
                     $stmt->execute([$identificacao, $empresa, $this->sigla_cd]);
@@ -102,7 +102,7 @@ class AjudantesController {
             try {
                 $this->conn->beginTransaction();
                 // Propriedade vem antes da consulta de vínculos: não revelar dados de outro CD.
-                $owner = $this->conn->prepare('SELECT id FROM ajudantes_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                $owner = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                 $owner->execute([$id, $this->sigla_cd]);
                 if (!$owner->fetchColumn()) {
                     $this->conn->rollBack();
@@ -110,7 +110,7 @@ class AjudantesController {
                     echo json_encode(['status' => 'erro', 'msg' => 'Ajudante não encontrado neste CD.']);
                     return;
                 }
-                $linked = $this->conn->prepare('SELECT COUNT(*) FROM escalas_MBEscala WHERE id_ajudante = ?');
+                $linked = $this->conn->prepare('SELECT COUNT(*) FROM escalas_mbescala WHERE id_ajudante = ?');
                 $linked->execute([$id]);
                 if ((int) $linked->fetchColumn() > 0) {
                     $this->conn->rollBack();
@@ -118,7 +118,7 @@ class AjudantesController {
                     echo json_encode(['status' => 'erro', 'msg' => 'Ajudante vinculado a uma escala; edite o vínculo antes de excluir.']);
                     return;
                 }
-                $stmt = $this->conn->prepare('DELETE FROM ajudantes_MBEscala WHERE id = ? AND sigla_cd = ?');
+                $stmt = $this->conn->prepare('DELETE FROM ajudantes_mbescala WHERE id = ? AND sigla_cd = ?');
                 $stmt->execute([$id, $this->sigla_cd]);
                 $this->conn->commit();
                 echo json_encode(['status' => 'sucesso', 'msg' => 'Ajudante excluído.']);

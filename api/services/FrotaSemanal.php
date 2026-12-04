@@ -35,7 +35,7 @@ final class FrotaSemanal
 
         return $this->transacao(function () use ($inicio, $fim, $token, $motivo, $ator, $segmentado, $cursor): array {
             $stmt = $this->db->prepare('SELECT id_usuario, motivo, alocacoes
-                FROM frota_semanal_lotes_MBEscala WHERE sigla_cd=? AND inicio=? AND token=? FOR UPDATE');
+                FROM frota_semanal_lotes_mbescala WHERE sigla_cd=? AND inicio=? AND token=? FOR UPDATE');
             $stmt->execute([$this->cd, $inicio, $token]);
             $recibo = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($recibo) {
@@ -60,7 +60,7 @@ final class FrotaSemanal
                     throw new DomainException('O lote foi revertido. ' . $r['msg']);
                 }
             }
-            $this->db->prepare('INSERT INTO frota_semanal_lotes_MBEscala
+            $this->db->prepare('INSERT INTO frota_semanal_lotes_mbescala
                 (sigla_cd,inicio,token,id_usuario,motivo,alocacoes,confirmado_em)
                 VALUES (?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([
                     $this->cd, $inicio, $token, $ator, $motivo,
@@ -114,7 +114,7 @@ final class FrotaSemanal
         // esses registros precisam aparecer em alguma página como pendência.
         $ordemHora = "COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400)";
         $chave = "(e.data_escala,$ordemHora,e.id)";
-        $escopo = " FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota
+        $escopo = " FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'";
         $parametros = [$this->cd, $inicio, $fim];

@@ -23,7 +23,7 @@ final class PlanoVersoesRepositorio
         $atual = $this->publicada($tipo, $referencia);
         $args = [$this->cd, $tipo, $referencia];
         if ($antes) $args[] = $antes;
-        $linhas = $this->ler('SELECT ' . self::META . ' FROM plano_versoes_MBEscala
+        $linhas = $this->ler('SELECT ' . self::META . ' FROM plano_versoes_mbescala
             WHERE sigla_cd = ? AND tipo = ? AND referencia = ?' . ($antes ? ' AND id < ?' : '')
             . ' ORDER BY id DESC LIMIT 21', $args);
         $existemMais = count($linhas) > 20;
@@ -54,11 +54,11 @@ final class PlanoVersoesRepositorio
             $snapshot = $this->montar($tipo, $data, true);
             $hash = self::hash($snapshot);
             $chave = self::hash([$this->cd, $tipo, $referencia, $base, $motivo, $ator, $hash]);
-            $anterior = $this->ler('SELECT id FROM plano_versoes_MBEscala WHERE sigla_cd = ? AND hash_rascunho = ?', [$this->cd, $chave])[0] ?? null;
+            $anterior = $this->ler('SELECT id FROM plano_versoes_mbescala WHERE sigla_cd = ? AND hash_rascunho = ?', [$this->cd, $chave])[0] ?? null;
             if ($anterior) return ['plano' => $this->plano((int)$anterior['id']), 'reexecutado' => true];
-            $ultimaVersao = $this->ler('SELECT MAX(versao) AS n FROM plano_versoes_MBEscala
+            $ultimaVersao = $this->ler('SELECT MAX(versao) AS n FROM plano_versoes_mbescala
                 WHERE sigla_cd = ? AND tipo = ? AND referencia = ?', [$this->cd, $tipo, $referencia])[0]['n'];
-            $stmt = $this->db->prepare('INSERT INTO plano_versoes_MBEscala
+            $stmt = $this->db->prepare('INSERT INTO plano_versoes_mbescala
                 (sigla_cd, tipo, referencia, versao, versao_base, snapshot, hash_snapshot, hash_rascunho, motivo, id_usuario, criado_em)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())');
             $stmt->execute([$this->cd, $tipo, $referencia, (int)$ultimaVersao + 1, $base, self::json($snapshot), $hash, $chave, $motivo, $ator]);
@@ -95,7 +95,7 @@ final class PlanoVersoesRepositorio
             if (!$previa['publicavel'] || !hash_equals($previa['hash_previa'], $hash)) {
                 throw new DomainException('A prévia ficou obsoleta ou o recorte possui impedimentos. Confira antes de publicar.', 409);
             }
-            $stmt = $this->db->prepare('UPDATE plano_versoes_MBEscala
+            $stmt = $this->db->prepare('UPDATE plano_versoes_mbescala
                 SET publicado_em = UTC_TIMESTAMP(), publicado_por = ?, motivo_publicacao = ?, hash_aceite = ?
                 WHERE id = ? AND sigla_cd = ? AND publicado_em IS NULL');
             $stmt->execute([$ator, $motivo, $hash, $id, $this->cd]);
@@ -157,11 +157,11 @@ final class PlanoVersoesRepositorio
 
             $jaAplicadas = $this->ler(
                 "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala
-                 FROM escalas_MBEscala e
-                 JOIN rotas_MBEscala r ON r.id = e.id_rota AND r.sigla_cd = ?
+                 FROM escalas_mbescala e
+                 JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
                  WHERE e.data_escala = ? AND e.status_escala <> 'Cancelada'
                    AND EXISTS (
-                       SELECT 1 FROM escalas_auditoria_MBEscala a
+                       SELECT 1 FROM escalas_auditoria_mbescala a
                        WHERE a.id_escala = e.id AND a.id_usuario = ? AND INSTR(a.motivo, ?) > 0
                    )
                  ORDER BY e.id_rota, e.id",
@@ -207,7 +207,7 @@ final class PlanoVersoesRepositorio
 
                 $existente = $this->ler(
                     "SELECT id, id_motorista, id_veiculo, id_ajudante, status_escala
-                     FROM escalas_MBEscala WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
+                     FROM escalas_mbescala WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
                      ORDER BY id LIMIT 1 FOR UPDATE",
                     [$idRota, $dia]
                 )[0] ?? null;
@@ -230,7 +230,7 @@ final class PlanoVersoesRepositorio
 
                 if (!$motValido) {
                     if (!$existente) {
-                        $stmtIns = $this->db->prepare("INSERT INTO escalas_MBEscala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
+                        $stmtIns = $this->db->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala) VALUES (?, ?, 'Extra Pendente')");
                         $stmtIns->execute([$idRota, $dia]);
                         $idEscala = (int) $this->db->lastInsertId();
                     } else {
@@ -248,10 +248,10 @@ final class PlanoVersoesRepositorio
                 $statusFinal = ($veicValido && $ajudValido) ? 'Confirmada' : 'Prevista';
                 if ($existente) {
                     $idEscala = (int) $existente['id'];
-                    $stmtUp = $this->db->prepare('UPDATE escalas_MBEscala SET id_motorista = ?, id_veiculo = ?, id_ajudante = ?, status_escala = ? WHERE id = ?');
+                    $stmtUp = $this->db->prepare('UPDATE escalas_mbescala SET id_motorista = ?, id_veiculo = ?, id_ajudante = ?, status_escala = ? WHERE id = ?');
                     $stmtUp->execute([$idMot, $veicValido ? $idVeic : null, ($exigeAjud && $ajudValido) ? $idAjud : null, $statusFinal, $idEscala]);
                 } else {
-                    $stmtIns = $this->db->prepare('INSERT INTO escalas_MBEscala (id_rota, data_escala, id_motorista, id_veiculo, id_ajudante, status_escala) VALUES (?, ?, ?, ?, ?, ?)');
+                    $stmtIns = $this->db->prepare('INSERT INTO escalas_mbescala (id_rota, data_escala, id_motorista, id_veiculo, id_ajudante, status_escala) VALUES (?, ?, ?, ?, ?, ?)');
                     $stmtIns->execute([$idRota, $dia, $idMot, $veicValido ? $idVeic : null, ($exigeAjud && $ajudValido) ? $idAjud : null, $statusFinal]);
                     $idEscala = (int) $this->db->lastInsertId();
                 }
@@ -327,7 +327,7 @@ final class PlanoVersoesRepositorio
             $lista = $this->ler("SELECT id, dia_semana, horario_saida, duracao_estimada_hs, grupo_exigido, is_pernoite,
                 is_restrito, paradas_json, tempo_jornada_total_minutos, tempo_jornada_total_hm,
                 primeira_loja_hora, ultima_loja_hora, qtd_dias_rota
-                FROM rotas_MBEscala WHERE sigla_cd = ? AND situacao = 'Ativa' ORDER BY id" . ($travar ? ' FOR SHARE' : ''), [$this->cd]);
+                FROM rotas_mbescala WHERE sigla_cd = ? AND situacao = 'Ativa' ORDER BY id" . ($travar ? ' FOR SHARE' : ''), [$this->cd]);
             foreach ($lista as &$rota) {
                 $motivos = [];
                 if (!in_array($rota['dia_semana'], [...self::DIAS, 'Todos'], true)) $motivos[] = 'dia_semana_desconhecido';
@@ -395,10 +395,10 @@ final class PlanoVersoesRepositorio
 
         $inicio = $data->format('Y-m-d');
         $fim = $data->format('Y-m-t');
-        $origens = $this->ler('SELECT ' . self::META . " FROM plano_versoes_MBEscala WHERE id IN (
-            SELECT MAX(id) FROM plano_versoes_MBEscala WHERE sigla_cd = ? AND tipo = 'semanal' AND publicado_em IS NOT NULL
+        $origens = $this->ler('SELECT ' . self::META . " FROM plano_versoes_mbescala WHERE id IN (
+            SELECT MAX(id) FROM plano_versoes_mbescala WHERE sigla_cd = ? AND tipo = 'semanal' AND publicado_em IS NOT NULL
             AND (referencia BETWEEN ? AND ? OR referencia = (
-                SELECT MAX(referencia) FROM plano_versoes_MBEscala
+                SELECT MAX(referencia) FROM plano_versoes_mbescala
                 WHERE sigla_cd = ? AND tipo = 'semanal' AND publicado_em IS NOT NULL AND referencia < ?
             )) GROUP BY referencia) ORDER BY referencia", [$this->cd, $inicio, $fim, $this->cd, $inicio]);
 
@@ -548,7 +548,7 @@ final class PlanoVersoesRepositorio
     private function publicacaoOperacional(string $dia): ?array
     {
         try {
-            return $this->ler('SELECT versao, hash_snapshot FROM escala_publicacoes_MBEscala
+            return $this->ler('SELECT versao, hash_snapshot FROM escala_publicacoes_mbescala
                 WHERE sigla_cd = ? AND data_escala = ? ORDER BY versao DESC LIMIT 1', [$this->cd, $dia])[0] ?? null;
         } catch (PDOException $erro) {
             if ((int)($erro->errorInfo[1] ?? 0) === 1146) {
@@ -566,7 +566,7 @@ final class PlanoVersoesRepositorio
 
     private function publicada(string $tipo, string $referencia): ?array
     {
-        return $this->ler('SELECT ' . self::META . ' FROM plano_versoes_MBEscala
+        return $this->ler('SELECT ' . self::META . ' FROM plano_versoes_mbescala
             WHERE sigla_cd = ? AND tipo = ? AND referencia = ? AND publicado_em IS NOT NULL ORDER BY versao DESC LIMIT 1',
             [$this->cd, $tipo, $referencia])[0] ?? null;
     }
@@ -574,7 +574,7 @@ final class PlanoVersoesRepositorio
     private function plano(int $id, bool $travar = false): array
     {
         $row = $this->ler('SELECT ' . self::META . ', snapshot' . ($travar ? ', hash_aceite' : '') .
-            ' FROM plano_versoes_MBEscala WHERE sigla_cd = ? AND id = ?' . ($travar ? ' FOR UPDATE' : ''), [$this->cd, $id])[0] ?? null;
+            ' FROM plano_versoes_mbescala WHERE sigla_cd = ? AND id = ?' . ($travar ? ' FOR UPDATE' : ''), [$this->cd, $id])[0] ?? null;
         if (!$row) throw new DomainException('Versão não encontrada neste CD.', 404);
         $row['snapshot'] = json_decode($row['snapshot'], true, flags: JSON_THROW_ON_ERROR);
         if (!hash_equals($row['hash_snapshot'], self::hash($row['snapshot']))) {
@@ -619,7 +619,7 @@ final class PlanoVersoesRepositorio
         if ($tipo === 'folgas') {
             $campo = $this->ler("SELECT COLUMN_TYPE AS definicao FROM information_schema.COLUMNS
                 WHERE BINARY TABLE_SCHEMA=BINARY DATABASE() AND COLUMN_NAME='tipo' AND (
-                    (@@lower_case_table_names=0 AND BINARY TABLE_NAME='plano_versoes_MBEscala')
+                    (@@lower_case_table_names=0 AND BINARY TABLE_NAME='plano_versoes_mbescala')
                     OR (@@lower_case_table_names<>0 AND LOWER(TABLE_NAME)='plano_versoes_mbescala')
                 )", []);
             if (!str_contains($campo[0]['definicao'] ?? '', "'folgas'")) {

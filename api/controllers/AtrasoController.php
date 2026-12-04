@@ -42,11 +42,11 @@ class AtrasoController {
             $stmt = $this->conn->prepare(
                 "SELECT a.*, e.id_motorista, e.id_veiculo, e.data_escala,
                         m.nome as motorista_nome, v.placa as veiculo_placa
-                 FROM atrasos_MBEscala a
-                 JOIN escalas_MBEscala e ON a.id_escala = e.id
-                 LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-                 LEFT JOIN motoristas_MBEscala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
-                 LEFT JOIN veiculos_MBEscala v ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
+                 FROM atrasos_mbescala a
+                 JOIN escalas_mbescala e ON a.id_escala = e.id
+                 LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+                 LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id AND (r.id IS NULL OR m.sigla_cd = r.sigla_cd)
+                 LEFT JOIN veiculos_mbescala v ON e.id_veiculo = v.id AND v.sigla_cd = COALESCE(r.sigla_cd, m.sigla_cd)
                  WHERE e.data_escala = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
                  ORDER BY a.timestamp DESC"
             );
@@ -169,9 +169,9 @@ class AtrasoController {
             http_response_code(422);
             return ['status'=>'erro','msg'=>'Informe uma viagem e um cursor válidos.'];
         }
-        $stmt = $this->conn->prepare('SELECT e.id FROM escalas_MBEscala e
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-            LEFT JOIN motoristas_MBEscala m ON e.id_rota IS NULL AND m.id=e.id_motorista
+        $stmt = $this->conn->prepare('SELECT e.id FROM escalas_mbescala e
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN motoristas_mbescala m ON e.id_rota IS NULL AND m.id=e.id_motorista
             WHERE e.id=? AND COALESCE(r.sigla_cd,m.sigla_cd)=?');
         $stmt->execute([$id,$this->sigla_cd]);
         if (!$stmt->fetchColumn()) {
@@ -216,11 +216,11 @@ class AtrasoController {
                     COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) as duracao,
                     COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) as hora_saida,
                     SHA2(r.paradas_json,256) AS hash_paradas
-             FROM escalas_MBEscala e
-             LEFT JOIN rotas_MBEscala r
+             FROM escalas_mbescala e
+             LEFT JOIN rotas_mbescala r
                 ON r.id = e.id_rota
                AND r.sigla_cd = ?
-             LEFT JOIN motoristas_MBEscala m
+             LEFT JOIN motoristas_mbescala m
                 ON m.id = e.id_motorista
              WHERE e.id = ?
                AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
@@ -234,7 +234,7 @@ class AtrasoController {
         $esc = $stmtEsc->fetch(PDO::FETCH_ASSOC);
         if (!$esc) return ['status' => 'erro', 'msg' => 'Escala não encontrada.'];
         if ($esc['status_escala']==='Cancelada') return ['status'=>'erro','msg'=>'Escala cancelada não pode receber atraso.'];
-        foreach (['id_motorista' => 'motoristas_MBEscala', 'id_veiculo' => 'veiculos_MBEscala'] as $campo => $tabela) {
+        foreach (['id_motorista' => 'motoristas_mbescala', 'id_veiculo' => 'veiculos_mbescala'] as $campo => $tabela) {
             if (!$esc[$campo]) continue;
             $lock = $this->conn->prepare("SELECT id FROM $tabela WHERE id = ? AND sigla_cd = ? FOR UPDATE");
             $lock->execute([$esc[$campo], $this->sigla_cd]);
@@ -279,7 +279,7 @@ class AtrasoController {
 
             // Atualiza só a projeção de compatibilidade depois de preservar o evento imutável.
             $stmt = $this->conn->prepare(
-                "INSERT INTO atrasos_MBEscala
+                "INSERT INTO atrasos_mbescala
                  (id_escala, minutos_atraso, motivo, hora_saida_planejada, hora_saida_real,
                   hora_fim_planejada, hora_fim_real)
                  VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -304,11 +304,11 @@ class AtrasoController {
 
             // 2. Atualiza a tabela principal
             $this->conn->prepare(
-                "UPDATE escalas_MBEscala e
-                 LEFT JOIN rotas_MBEscala r
+                "UPDATE escalas_mbescala e
+                 LEFT JOIN rotas_mbescala r
                     ON r.id = e.id_rota
                    AND r.sigla_cd = ?
-                 LEFT JOIN motoristas_MBEscala m
+                 LEFT JOIN motoristas_mbescala m
                     ON m.id = e.id_motorista
                  SET e.atraso_minutos = ?
                  WHERE e.id = ?
@@ -343,8 +343,8 @@ class AtrasoController {
                                 COALESCE(e.atraso_minutos, 0) as atraso_minutos,
                                 COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00') as hora_saida,
                                 $fimAdjacente AS fim_operacional
-                         FROM escalas_MBEscala e
-                         LEFT JOIN rotas_MBEscala r
+                         FROM escalas_mbescala e
+                         LEFT JOIN rotas_mbescala r
                             ON r.id = e.id_rota
                            AND r.sigla_cd = ?
                          WHERE e.id_motorista = ?
@@ -398,7 +398,7 @@ class AtrasoController {
                             $mantemMotoristaAtual=false;
                             // BUG-C2 FIX: Tenta alocar outro motorista automaticamente antes de jogar pra Alerta
                             $stmtRota = $this->conn->prepare(
-                                "SELECT * FROM rotas_MBEscala
+                                "SELECT * FROM rotas_mbescala
                                  WHERE id = ? AND sigla_cd = ?"
                             );
                             $stmtRota->execute([$prox['id_rota'], $this->sigla_cd]);
@@ -421,7 +421,7 @@ class AtrasoController {
 
                             // Cascata não pode confirmar rota restrita sem ajudante válido (F05).
                             if ($novoMot && $rota && MotoristaElegibilidade::exigeAjudante($rota)) {
-                                $qAjudante = $this->conn->prepare('SELECT id_ajudante FROM escalas_MBEscala WHERE id = ?');
+                                $qAjudante = $this->conn->prepare('SELECT id_ajudante FROM escalas_mbescala WHERE id = ?');
                                 $qAjudante->execute([$prox_id]);
                                 $idAjudanteCascata = $qAjudante->fetchColumn();
                                 if ($this->engine->validarAjudanteF05(1, $idAjudanteCascata ?: null) !== true) {
@@ -431,11 +431,11 @@ class AtrasoController {
 
                             if ($novoMot) {
                                 $this->conn->prepare(
-                                    "UPDATE escalas_MBEscala e
-                                     INNER JOIN rotas_MBEscala r
+                                    "UPDATE escalas_mbescala e
+                                     INNER JOIN rotas_mbescala r
                                         ON r.id = e.id_rota
                                        AND r.sigla_cd = ?
-                                     INNER JOIN motoristas_MBEscala m
+                                     INNER JOIN motoristas_mbescala m
                                         ON m.id = e.id_motorista
                                        AND m.sigla_cd = ?
                                      SET e.id_motorista = ?, e.status_escala = IF(e.status_escala='Confirmada' AND e.id_veiculo IS NULL,'Extra Pendente',e.status_escala)
@@ -453,8 +453,8 @@ class AtrasoController {
                                 $remanejados_com_substituto++; // BUG-12 FIX
                             } else {
                                 $this->conn->prepare(
-                                    "UPDATE escalas_MBEscala e
-                                     INNER JOIN rotas_MBEscala r
+                                    "UPDATE escalas_mbescala e
+                                     INNER JOIN rotas_mbescala r
                                         ON r.id = e.id_rota
                                        AND r.sigla_cd = ?
                                      SET e.status_escala = 'Alerta', e.id_motorista = NULL
@@ -484,8 +484,8 @@ class AtrasoController {
             // 4. Loop de cascata: Veículo
             if ($esc['id_veiculo']) {
                 $stmtSetup = $this->conn->prepare(
-                    "SELECT t.tempo_setup_minutos, t.tempo_carregamento_minutos FROM veiculos_MBEscala v
-                     JOIN tipos_veiculo_MBEscala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
+                    "SELECT t.tempo_setup_minutos, t.tempo_carregamento_minutos FROM veiculos_mbescala v
+                     JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo = t.id AND t.sigla_cd = v.sigla_cd
                      WHERE v.id = ? AND v.sigla_cd = ? FOR UPDATE"
                 );
                 $stmtSetup->execute([$esc['id_veiculo'], $this->sigla_cd]);
@@ -510,11 +510,11 @@ class AtrasoController {
                                 COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao,
                                 COALESCE(e.atraso_minutos, 0) as atraso_minutos,
                                 $fimAdjacente AS fim_operacional
-                         FROM escalas_MBEscala e
-                         INNER JOIN veiculos_MBEscala v
+                         FROM escalas_mbescala e
+                         INNER JOIN veiculos_mbescala v
                             ON v.id = e.id_veiculo
                            AND v.sigla_cd = ?
-                         LEFT JOIN rotas_MBEscala r
+                         LEFT JOIN rotas_mbescala r
                             ON r.id = e.id_rota
                            AND r.sigla_cd = ?
                          WHERE e.id_veiculo = ?
@@ -566,10 +566,10 @@ class AtrasoController {
                         }
 
                         // BUG-02 FIX: o vínculo veículo-escala é mantido apenas em
-                        // escalas_MBEscala.id_veiculo; não há substituição veicular.
+                        // escalas_mbescala.id_veiculo; não há substituição veicular.
                         $this->conn->prepare(
-                            "UPDATE escalas_MBEscala e
-                             INNER JOIN veiculos_MBEscala v
+                            "UPDATE escalas_mbescala e
+                             INNER JOIN veiculos_mbescala v
                                 ON v.id = e.id_veiculo
                                AND v.sigla_cd = ?
                              SET e.id_veiculo = NULL, e.status_escala=IF(e.status_escala='Confirmada','Extra Pendente',e.status_escala)

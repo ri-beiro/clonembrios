@@ -37,13 +37,13 @@ final class MedicaoUsoVeiculo {
             $this->db->beginTransaction();
             $q = $this->db->prepare("SELECT e.id_rota,e.id_motorista,e.id_ajudante,e.id_veiculo,e.data_escala,e.status_escala,
                     m.id AS motorista_cd, aj.id AS ajudante_cd
-                FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-                LEFT JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
-                LEFT JOIN ajudantes_MBEscala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
+                FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+                LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
                 WHERE e.id=? FOR UPDATE OF e");
             $q->execute([$this->siglaCd, $escala]);
             $viagem = $q->fetch(PDO::FETCH_ASSOC);
-            $q = $this->db->prepare('SELECT status FROM veiculos_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+            $q = $this->db->prepare('SELECT status FROM veiculos_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
             $q->execute([$veiculo, $this->siglaCd]);
             $statusVeiculo = $q->fetchColumn();
             if (!$viagem || $statusVeiculo === false) {
@@ -52,7 +52,7 @@ final class MedicaoUsoVeiculo {
             }
 
             $existente = $this->db->prepare('SELECT id,id_veiculo,medicao_inicio,medicao_fim,km_saida,km_retorno,
-                tempo_motor_minutos,consumo_combustivel,medicao_fonte FROM veiculo_historico_uso_MBEscala
+                tempo_motor_minutos,consumo_combustivel,medicao_fonte FROM veiculo_historico_uso_mbescala
                 WHERE id_escala=? FOR UPDATE');
             $existente->execute([$escala]);
             $medicao = $existente->fetch(PDO::FETCH_ASSOC);
@@ -81,7 +81,7 @@ final class MedicaoUsoVeiculo {
             $contexto = json_encode(['sigla_cd' => $this->siglaCd, 'id_rota_planejada' => $viagem['id_rota'],
                 'id_motorista_planejado' => $viagem['id_motorista'], 'id_ajudante_planejado' => $viagem['id_ajudante'],
                 'status_planejado' => $viagem['status_escala']], JSON_THROW_ON_ERROR);
-            $save = $this->db->prepare('INSERT INTO veiculo_historico_uso_MBEscala
+            $save = $this->db->prepare('INSERT INTO veiculo_historico_uso_mbescala
                 (id_veiculo,id_escala,data_uso,km_saida,km_retorno,km_acumulado,tempo_motor_minutos,consumo_combustivel,
                  status_veiculo,medicao_inicio,medicao_fim,medicao_fonte,medicao_id_usuario,medicao_username,medicao_contexto)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
@@ -99,7 +99,7 @@ final class MedicaoUsoVeiculo {
 
     private function hodometroEmConflito(int $veiculo, string $inicio, string $fim, string $diaInicio, string $diaFim,
         int $kmSaida, int $kmRetorno): bool {
-        $q = $this->db->prepare('SELECT 1 FROM veiculo_historico_uso_MBEscala WHERE id_veiculo=?
+        $q = $this->db->prepare('SELECT 1 FROM veiculo_historico_uso_mbescala WHERE id_veiculo=?
           AND ((id_escala IS NOT NULL AND (
                 (medicao_inicio < ? AND medicao_fim > ?) OR (medicao_fim <= ? AND km_retorno > ?)
                 OR (medicao_inicio >= ? AND km_saida < ?) OR (medicao_fim = ? AND km_retorno <> ?)

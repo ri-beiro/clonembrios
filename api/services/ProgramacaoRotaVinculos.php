@@ -9,7 +9,7 @@ final class ProgramacaoRotaVinculos
         // O ID de rota é global. O chamador valida o CD e trava a rota durante a confirmação.
         $stmt = $conn->prepare(
             "SELECT id, (data_escala >= CURDATE() AND status_escala <> 'Cancelada') AS futura_ativa
-               FROM escalas_MBEscala WHERE id_rota = ?" . ($travar ? ' FOR UPDATE' : '')
+               FROM escalas_mbescala WHERE id_rota = ?" . ($travar ? ' FOR UPDATE' : '')
         );
         $stmt->execute([$idRota]);
         $resultado = ['futuras' => 0, 'historicas_ou_canceladas' => 0];

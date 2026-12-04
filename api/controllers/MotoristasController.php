@@ -26,7 +26,7 @@ class MotoristasController {
                 $stmt = $this->conn->prepare(
                     "SELECT id, nome, grupo, grupos_adicionais, dia_folga_semanal, folga_ref_data,
                             status, posicao_fila, horario_inspecao_inicio, horario_inspecao_fim, turno
-                     FROM motoristas_MBEscala
+                     FROM motoristas_mbescala
                      WHERE sigla_cd = ?
                      ORDER BY posicao_fila ASC, nome ASC"
                 );
@@ -82,9 +82,9 @@ class MotoristasController {
 
                 // Não converter silenciosamente um titular já escalado em treinando.
                 if (!empty($data['id']) && in_array($data['grupo'], ['Treinamento Carreta','Treinamento Truck'], true)) {
-                    $chk = $this->conn->prepare("SELECT COUNT(*) FROM escalas_MBEscala e
-                        JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=?
-                        JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
+                    $chk = $this->conn->prepare("SELECT COUNT(*) FROM escalas_mbescala e
+                        JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
+                        JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
                         WHERE e.id_motorista=? AND e.data_escala >= CURDATE() AND e.status_escala NOT IN ('Cancelada','Extra Pendente')");
                     $chk->execute([$this->sigla_cd, $this->sigla_cd, (int)$data['id']]);
                     if ((int)$chk->fetchColumn() > 0) {
@@ -98,7 +98,7 @@ class MotoristasController {
                     // Bug TDD #61: no side effects until ownership is verified in this transaction.
                     $this->conn->beginTransaction();
                     try {
-                        $owner = $this->conn->prepare('SELECT id, status FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
+                        $owner = $this->conn->prepare('SELECT id, status FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE');
                         $owner->execute([(int)$data['id'], $this->sigla_cd]);
                         $cadastro = $owner->fetch(PDO::FETCH_ASSOC);
                         if (!$cadastro) {
@@ -111,8 +111,8 @@ class MotoristasController {
                             // Cadastro também altera elegibilidade: não deixar uma escala
                             // já atribuída incompatível com o novo grupo/subgrupo.
                             $future = $this->conn->prepare("SELECT r.grupo_exigido, r.is_restrito
-                                FROM escalas_MBEscala e
-                                JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
+                                FROM escalas_mbescala e
+                                JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
                                 WHERE e.id_motorista=? AND e.data_escala>=CURDATE()
                                   AND e.status_escala NOT IN ('Cancelada','Extra Pendente')
                                 FOR UPDATE");
@@ -127,7 +127,7 @@ class MotoristasController {
                             }
                         }
                         if ($data['status'] !== 'Disponivel' && $data['status'] !== $cadastro['status']) {
-                            $future = $this->conn->prepare("SELECT id FROM escalas_MBEscala WHERE id_motorista=?
+                            $future = $this->conn->prepare("SELECT id FROM escalas_mbescala WHERE id_motorista=?
                                 AND data_escala>=? AND status_escala NOT IN ('Cancelada','Extra Pendente') LIMIT 1 FOR UPDATE");
                             $future->execute([(int)$data['id'], date('Y-m-d')]);
                             if ($future->fetchColumn()) {
@@ -138,7 +138,7 @@ class MotoristasController {
                                 return;
                             }
                         }
-                        $sql  = "UPDATE motoristas_MBEscala SET nome=?, grupo=?, grupos_adicionais=?, dia_folga_semanal=?, folga_ref_data=?,
+                        $sql  = "UPDATE motoristas_mbescala SET nome=?, grupo=?, grupos_adicionais=?, dia_folga_semanal=?, folga_ref_data=?,
                                          status=?, horario_inspecao_inicio=?, horario_inspecao_fim=?,
                                          posicao_fila=?, turno=?
                                  WHERE id=? AND sigla_cd=?";
@@ -166,11 +166,11 @@ class MotoristasController {
                     }
                 } else {
                     // Novo: posição no fim da fila do CD
-                    $maxStmt = $this->conn->prepare("SELECT COALESCE(MAX(posicao_fila),0)+1 FROM motoristas_MBEscala WHERE sigla_cd=?");
+                    $maxStmt = $this->conn->prepare("SELECT COALESCE(MAX(posicao_fila),0)+1 FROM motoristas_mbescala WHERE sigla_cd=?");
                     $maxStmt->execute([$this->sigla_cd]);
                     $proximaPos = $maxStmt->fetchColumn();
 
-                    $sql  = "INSERT INTO motoristas_MBEscala
+                    $sql  = "INSERT INTO motoristas_mbescala
                              (nome, grupo, grupos_adicionais, dia_folga_semanal, folga_ref_data,
                               status, horario_inspecao_inicio, horario_inspecao_fim,
                               posicao_fila, turno, sigla_cd)
@@ -211,7 +211,7 @@ class MotoristasController {
                     $this->conn->beginTransaction();
                     $marks = implode(',', array_fill(0, count($ids), '?'));
                     // Validar a lista inteira antes da primeira escrita e travar em ordem estável.
-                    $owner = $this->conn->prepare('SELECT id FROM motoristas_MBEscala WHERE sigla_cd=? AND id IN (' . $marks . ') ORDER BY id FOR UPDATE');
+                    $owner = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE sigla_cd=? AND id IN (' . $marks . ') ORDER BY id FOR UPDATE');
                     $owner->execute(array_merge([$this->sigla_cd], $ids));
                     if (count($owner->fetchAll(PDO::FETCH_COLUMN)) !== count($ids)) {
                         $this->conn->rollBack();
@@ -219,7 +219,7 @@ class MotoristasController {
                         echo json_encode(['status' => 'erro', 'msg' => 'Há motorista inexistente ou de outro CD na fila.']);
                         return;
                     }
-                    $update = $this->conn->prepare('UPDATE motoristas_MBEscala SET posicao_fila=? WHERE id=? AND sigla_cd=?');
+                    $update = $this->conn->prepare('UPDATE motoristas_mbescala SET posicao_fila=? WHERE id=? AND sigla_cd=?');
                     foreach ($ids as $pos => $id) $update->execute([$pos + 1, $id, $this->sigla_cd]);
                     $this->conn->commit();
                     echo json_encode(['status' => 'sucesso', 'msg' => 'Fila reordenada']);
@@ -240,7 +240,7 @@ class MotoristasController {
                 // Bug TDD #62: validar propriedade antes de tocar nas escalas, com rollback.
                 try {
                     $this->conn->beginTransaction();
-                    $owner = $this->conn->prepare('SELECT id FROM motoristas_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                    $owner = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                     $owner->execute([$id, $this->sigla_cd]);
                     if (!$owner->fetchColumn()) {
                         $this->conn->rollBack();
@@ -255,7 +255,7 @@ class MotoristasController {
                             'msg'=>'Motorista possui escalas, ocorrências ou vínculos de treinamento. O cadastro precisa ser preservado.']);
                         return;
                     }
-                    $stmt = $this->conn->prepare('DELETE FROM motoristas_MBEscala WHERE id=? AND sigla_cd=?');
+                    $stmt = $this->conn->prepare('DELETE FROM motoristas_mbescala WHERE id=? AND sigla_cd=?');
                     $stmt->execute([$id, $this->sigla_cd]);
                     $this->conn->commit();
                     echo json_encode(['status'=>'sucesso','msg'=>'Motorista removido']);
@@ -271,9 +271,9 @@ class MotoristasController {
 
     private function possuiHistorico(int $id): bool {
         $referencias = $this->conn->prepare('SELECT
-            EXISTS(SELECT 1 FROM escalas_MBEscala WHERE id_motorista=?)
-            OR EXISTS(SELECT 1 FROM ocorrencias_MBEscala WHERE id_motorista=?)
-            OR EXISTS(SELECT 1 FROM escalas_auditoria_MBEscala WHERE id_motorista_de=? OR id_motorista_para=?)');
+            EXISTS(SELECT 1 FROM escalas_mbescala WHERE id_motorista=?)
+            OR EXISTS(SELECT 1 FROM ocorrencias_mbescala WHERE id_motorista=?)
+            OR EXISTS(SELECT 1 FROM escalas_auditoria_mbescala WHERE id_motorista_de=? OR id_motorista_para=?)');
         $referencias->execute([$id, $id, $id, $id]);
         if ($referencias->fetchColumn()) return true;
 
@@ -282,14 +282,14 @@ class MotoristasController {
                 ('acompanhamentos_treinamento_mbescala','acompanhamentos_treinamento_auditoria_mbescala')")
             ->fetchAll(PDO::FETCH_COLUMN);
         if (in_array('acompanhamentos_treinamento_mbescala', $tabelasTreinamento, true)) {
-            $vinculo = $this->conn->prepare('SELECT 1 FROM acompanhamentos_treinamento_MBEscala
+            $vinculo = $this->conn->prepare('SELECT 1 FROM acompanhamentos_treinamento_mbescala
                 WHERE id_treinando=? OR id_titular=? LIMIT 1');
             $vinculo->execute([$id, $id]);
             if ($vinculo->fetchColumn()) return true;
         }
         if (!in_array('acompanhamentos_treinamento_auditoria_mbescala', $tabelasTreinamento, true)) return false;
 
-        $auditoria = $this->conn->prepare("SELECT 1 FROM acompanhamentos_treinamento_auditoria_MBEscala
+        $auditoria = $this->conn->prepare("SELECT 1 FROM acompanhamentos_treinamento_auditoria_mbescala
             WHERE sigla_cd=? AND (antes->>'$.id_treinando'=? OR antes->>'$.id_titular'=?
                 OR depois->>'$.id_treinando'=? OR depois->>'$.id_titular'=?) LIMIT 1");
         $auditoria->execute([$this->sigla_cd, $id, $id, $id, $id]);

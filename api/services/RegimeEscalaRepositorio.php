@@ -18,7 +18,7 @@ final class RegimeEscalaRepositorio
     public function vigencias(bool $leituraAtual = false): ?array
     {
         $sql='SELECT id, vigente_desde, politica, ancora_cd, folgas_legado, motivo, criado_em';
-        $sufixo=' FROM regime_vigencias_MBEscala WHERE sigla_cd = ? ORDER BY vigente_desde'.($leituraAtual?' LOCK IN SHARE MODE':'');
+        $sufixo=' FROM regime_vigencias_mbescala WHERE sigla_cd = ? ORDER BY vigente_desde'.($leituraAtual?' LOCK IN SHARE MODE':'');
         try {
             try {
                 $consulta=$this->conn->prepare($sql.', calendario_versao'.$sufixo);
@@ -70,9 +70,9 @@ final class RegimeEscalaRepositorio
                 throw new DomainException('Há dados ou vínculos a revisar antes de publicar o regime.');
             }
             if(($proposta['calendario_versao']??1)===2){
-                $stmt=$this->conn->prepare('INSERT INTO regime_vigencias_MBEscala (sigla_cd,vigente_desde,politica,ancora_cd,folgas_legado,motivo,id_usuario,calendario_versao) VALUES (?,?,?,?,?,?,?,2)');
+                $stmt=$this->conn->prepare('INSERT INTO regime_vigencias_mbescala (sigla_cd,vigente_desde,politica,ancora_cd,folgas_legado,motivo,id_usuario,calendario_versao) VALUES (?,?,?,?,?,?,?,2)');
             }else{
-                $stmt=$this->conn->prepare('INSERT INTO regime_vigencias_MBEscala (sigla_cd,vigente_desde,politica,ancora_cd,folgas_legado,motivo,id_usuario) VALUES (?,?,?,?,?,?,?)');
+                $stmt=$this->conn->prepare('INSERT INTO regime_vigencias_mbescala (sigla_cd,vigente_desde,politica,ancora_cd,folgas_legado,motivo,id_usuario) VALUES (?,?,?,?,?,?,?)');
             }
             $stmt->execute([$this->siglaCd,$proposta['vigente_desde'],$proposta['politica'],$proposta['ancora_cd'],$resultado['folgas_legado'],$proposta['motivo'],$ator]);
             $resultado['id'] = (int) $this->conn->lastInsertId();
@@ -98,14 +98,14 @@ final class RegimeEscalaRepositorio
             throw new InvalidArgumentException('Informe política válida, início futuro, âncora até o início e motivo de até 255 bytes.');
         }
         if ($politica==='5x2_rotativa') {
-            $coluna=$this->conn->query("SHOW COLUMNS FROM regime_vigencias_MBEscala LIKE 'politica'")->fetch(PDO::FETCH_ASSOC);
+            $coluna=$this->conn->query("SHOW COLUMNS FROM regime_vigencias_mbescala LIKE 'politica'")->fetch(PDO::FETCH_ASSOC);
             if (!$coluna || !str_contains((string)($coluna['Type']??''), "'5x2_rotativa'")) {
                 throw new DomainException('O banco ainda não está preparado para o regime totalmente rotativo. Aplique a migração homologada.');
             }
         }
         $proposta=['vigente_desde'=>$inicio->format('Y-m-d'),'ancora_cd'=>$ancora->format('Y-m-d'),'politica'=>$politica,'motivo'=>trim($motivo)];
         if($politica==='5x2_fixa_rotativa'){
-            $coluna=$this->conn->query("SHOW COLUMNS FROM regime_vigencias_MBEscala LIKE 'calendario_versao'")->fetch(PDO::FETCH_ASSOC);
+            $coluna=$this->conn->query("SHOW COLUMNS FROM regime_vigencias_mbescala LIKE 'calendario_versao'")->fetch(PDO::FETCH_ASSOC);
             if(!$coluna)throw new DomainException('Aplique a migração do calendário de folgas V93 antes de criar a nova vigência fixa + rotativa.');
             $proposta['calendario_versao']=2;
         }
@@ -118,7 +118,7 @@ final class RegimeEscalaRepositorio
         // A publicação usa a mesma trava por CD da geração e lê os motoristas
         // com o mesmo bloqueio de linha das operações manuais.
         $stmt = $this->conn->prepare('SELECT id, grupo, grupos_adicionais, status, dia_folga_semanal, folga_ref_data
-            FROM motoristas_MBEscala WHERE sigla_cd = ? ORDER BY id' . ($travar ? ' FOR UPDATE' : ''));
+            FROM motoristas_mbescala WHERE sigla_cd = ? ORDER BY id' . ($travar ? ' FOR UPDATE' : ''));
         $stmt->execute([$this->siglaCd]);
         $motoristas = (new FolgasPlanejadasRepositorio($this->conn, $this->siglaCd))->anexar($stmt->fetchAll(PDO::FETCH_ASSOC), $travar);
 
@@ -129,13 +129,13 @@ final class RegimeEscalaRepositorio
         if ($ultima !== null && $ultima['vigente_desde'] >= $inicio) {
             throw new DomainException('A nova vigência deve começar após a última publicação.');
         }
-        $stmt = $this->conn->prepare('SELECT folgas_por_semana FROM configuracoes_cd_MBEscala WHERE sigla_cd = ?'
+        $stmt = $this->conn->prepare('SELECT folgas_por_semana FROM configuracoes_cd_mbescala WHERE sigla_cd = ?'
             . ($travar ? ' FOR UPDATE' : ''));
         $stmt->execute([$this->siglaCd]);
         $legado = $vigencias ? $vigencias[0]['folgas_legado'] : $stmt->fetchColumn();
         $legado = in_array((int) $legado, [1, 2], true) ? (int) $legado : null;
 
-        $stmt = $this->conn->prepare("SELECT id, dia_semana, grupo_exigido, horario_saida, duracao_estimada_hs, is_restrito, is_pernoite FROM rotas_MBEscala
+        $stmt = $this->conn->prepare("SELECT id, dia_semana, grupo_exigido, horario_saida, duracao_estimada_hs, is_restrito, is_pernoite FROM rotas_mbescala
             WHERE sigla_cd = ? AND situacao = 'Ativa' ORDER BY id" . $leituraAtual);
         $stmt->execute([$this->siglaCd]);
         $rotas = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -144,9 +144,9 @@ final class RegimeEscalaRepositorio
         // Uma publicação desta etapa não recalcula repousos, ocupação e
         // acompanhamento das escalas existentes. Preserva todos os vínculos.
         $stmt = $this->conn->prepare("SELECT e.id
-            FROM escalas_MBEscala e
-            LEFT JOIN rotas_MBEscala r ON r.id = e.id_rota
-            LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista
+            FROM escalas_mbescala e
+            LEFT JOIN rotas_mbescala r ON r.id = e.id_rota
+            LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista
             WHERE (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
               AND e.status_escala <> 'Cancelada' AND e.id_motorista IS NOT NULL
               AND (e.data_escala >= ?
@@ -157,17 +157,17 @@ final class RegimeEscalaRepositorio
         $stmt->execute([$this->siglaCd, $this->siglaCd, $inicio, $inicio . ' 00:00:00']);
         $vinculos = $stmt->fetchAll(PDO::FETCH_COLUMN);
 
-        $stmt = $this->conn->prepare('SELECT id FROM acompanhamentos_treinamento_MBEscala WHERE sigla_cd = ? AND data >= ? ORDER BY id'
+        $stmt = $this->conn->prepare('SELECT id FROM acompanhamentos_treinamento_mbescala WHERE sigla_cd = ? AND data >= ? ORDER BY id'
             . $leituraAtual);
         $stmt->execute([$this->siglaCd, $inicio]);
         $acompanhamentos = $stmt->fetchAll(PDO::FETCH_COLUMN);
         // A vigência não pode alterar a interpretação de uma escala já publicada.
-        $stmt = $this->conn->prepare('SELECT id FROM escala_publicacoes_MBEscala WHERE sigla_cd=? AND data_escala>=? ORDER BY id' . $leituraAtual);
+        $stmt = $this->conn->prepare('SELECT id FROM escala_publicacoes_mbescala WHERE sigla_cd=? AND data_escala>=? ORDER BY id' . $leituraAtual);
         $stmt->execute([$this->siglaCd,$inicio]);
         $publicacoes = $stmt->fetchAll(PDO::FETCH_COLUMN);
         $lotes=[];
         try {
-            $stmt = $this->conn->prepare('SELECT data_escala FROM geracao_lotes_MBEscala WHERE sigla_cd=? ORDER BY data_escala' . $leituraAtual);
+            $stmt = $this->conn->prepare('SELECT data_escala FROM geracao_lotes_mbescala WHERE sigla_cd=? ORDER BY data_escala' . $leituraAtual);
             $stmt->execute([$this->siglaCd]);
             $lotes=$stmt->fetchAll(PDO::FETCH_COLUMN);
         } catch (PDOException $e) { if ($e->getCode()!=='42S02') throw $e; }

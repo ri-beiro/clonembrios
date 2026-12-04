@@ -66,7 +66,7 @@ class RotasController {
     private function validarMudancasImportacao(array $rotas, array $planos, bool $lock): void {
         $stmtRota = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?' . ($lock ? ' FOR UPDATE' : ''));
         $stmtEscalas = $this->conn->prepare(
-            "SELECT id FROM escalas_MBEscala WHERE id_rota = ? AND data_escala >= CURDATE() "
+            "SELECT id FROM escalas_mbescala WHERE id_rota = ? AND data_escala >= CURDATE() "
             . "AND status_escala <> 'Cancelada' LIMIT 1" . ($lock ? ' FOR UPDATE' : '')
         );
         foreach ($rotas as $rota) {
@@ -133,7 +133,7 @@ class RotasController {
 
         } elseif ($method === 'POST') {
             if ($this->perfil !== 'admin') {
-                echo json_encode(['status' => 'erro', 'msg' => 'Acesso negado. Perfil view não pode editar rotas_MBEscala.']);
+                echo json_encode(['status' => 'erro', 'msg' => 'Acesso negado. Perfil view não pode editar rotas_mbescala.']);
                 return;
             }
             if ($action === 'aplicar_offload') {
@@ -193,12 +193,12 @@ class RotasController {
                 // Compatibilidade: Restrito é Carreta restrita (valor interno mantido).
                 // Nunca aceitar flag desligada para esse grupo, inclusive chamada direta à API.
                 if ($data['grupo_exigido'] === 'Restrito') $data['is_restrito'] = 1;
-                // Verifica existência — só aceita editar rotas_MBEscala do próprio CD
+                // Verifica existência — só aceita editar rotas_mbescala do próprio CD
                 $chk = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=? AND sigla_cd=?");
                 $chk->execute([$data['id'], $this->sigla_cd]);
                 $existe = $chk->rowCount() > 0;
 
-                // Verificar duplicata em outro CD é intencional (rotas_MBEscala são globalmente únicas por ID)
+                // Verificar duplicata em outro CD é intencional (rotas_mbescala são globalmente únicas por ID)
                 // Se não existe e não é edição, verifica se ID existe em qualquer CD
                 if (!$existe && (!isset($data['is_edit']) || !$data['is_edit'])) {
                     $chkGlobal = $this->conn->prepare("SELECT id FROM rotas_mbescala WHERE id=?");
@@ -237,7 +237,7 @@ class RotasController {
                         if ($diferente) $mudancasOperacionais[] = $campo;
                     }
                     if ($mudancasOperacionais) {
-                        $stmtFuturas = $this->conn->prepare("SELECT id FROM escalas_MBEscala WHERE id_rota = ? AND data_escala >= CURDATE() AND status_escala <> 'Cancelada' LIMIT 1");
+                        $stmtFuturas = $this->conn->prepare("SELECT id FROM escalas_mbescala WHERE id_rota = ? AND data_escala >= CURDATE() AND status_escala <> 'Cancelada' LIMIT 1");
                         $stmtFuturas->execute([$data['id']]);
                         $escalaFutura = $stmtFuturas->fetchColumn();
                         if ($escalaFutura) {
@@ -258,9 +258,9 @@ class RotasController {
                         "SELECT e.id, e.status_escala, e.id_ajudante,
                                 m.grupo, m.grupos_adicionais,
                                 a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa
-                           FROM escalas_MBEscala e
-                           INNER JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = ?
-                           LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
+                           FROM escalas_mbescala e
+                           INNER JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
+                           LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
                           WHERE e.id_rota = ? AND e.data_escala >= CURDATE()
                             AND e.status_escala NOT IN ('Cancelada', 'Extra Pendente')"
                     );
@@ -289,7 +289,7 @@ class RotasController {
                     // evitando uma corrida entre a conferência e a edição.
                     $sql  = "UPDATE rotas_mbescala SET grupo_exigido=?, dia_semana=?, situacao=?, horario_saida=?, duracao_estimada_hs=?, cor=?, is_pernoite=?, is_restrito=? WHERE id=? AND sigla_cd=?";
                     if ($mudancasOperacionais) {
-                        $sql .= " AND NOT EXISTS (SELECT 1 FROM escalas_MBEscala e WHERE e.id_rota = rotas_mbescala.id AND e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada')";
+                        $sql .= " AND NOT EXISTS (SELECT 1 FROM escalas_mbescala e WHERE e.id_rota = rotas_mbescala.id AND e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada')";
                     }
                     $stmt = $this->conn->prepare($sql);
                     $stmt->execute([
@@ -556,9 +556,9 @@ class RotasController {
                         "SELECT e.id, e.status_escala, e.id_ajudante,
                                 m.grupo, m.grupos_adicionais,
                                 a.identificacao as ajudante_identificacao, a.empresa as ajudante_empresa
-                           FROM escalas_MBEscala e
-                           JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = ?
-                           LEFT JOIN ajudantes_MBEscala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
+                           FROM escalas_mbescala e
+                           JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
+                           LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = ?
                           WHERE e.id_rota = ? AND e.data_escala >= CURDATE()
                             AND e.status_escala NOT IN ('Cancelada', 'Extra Pendente')"
                     );
@@ -729,7 +729,7 @@ class RotasController {
                         echo json_encode(['status'=>'erro','msg'=>'Rota nao encontrada neste CD.']);
                         return;
                     }
-                    $historico = $this->conn->prepare('SELECT COUNT(*) FROM escalas_MBEscala WHERE id_rota=?');
+                    $historico = $this->conn->prepare('SELECT COUNT(*) FROM escalas_mbescala WHERE id_rota=?');
                     $historico->execute([$id]);
                     if ((int)$historico->fetchColumn() > 0) {
                         $this->conn->rollBack();

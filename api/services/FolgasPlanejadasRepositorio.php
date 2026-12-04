@@ -8,7 +8,7 @@ final class FolgasPlanejadasRepositorio
     public function __construct(private PDO $db, private string $cd){}
     public function mapa(bool $travar=false): array {
         try {
-            $q=$this->db->prepare('SELECT id_motorista,origem,destino,assinatura_perfil FROM folgas_planejadas_MBEscala WHERE sigla_cd=? ORDER BY id_motorista,origem'.($travar?' LOCK IN SHARE MODE':''));
+            $q=$this->db->prepare('SELECT id_motorista,origem,destino,assinatura_perfil FROM folgas_planejadas_mbescala WHERE sigla_cd=? ORDER BY id_motorista,origem'.($travar?' LOCK IN SHARE MODE':''));
             $q->execute([$this->cd]);$map=[];
             while($r=$q->fetch(PDO::FETCH_ASSOC)){
                 $id=(int)$r['id_motorista'];
@@ -27,7 +27,7 @@ final class FolgasPlanejadasRepositorio
     public function gravar(array $movs,array $perfis,array $vig,?int $legado,string $inicio,int $ator): int {
         if(!$this->db->inTransaction()||$ator<=0)throw new DomainException('Planejamento precisa de confirmação válida.');
         $idx=[];foreach($perfis as $p)$idx[(int)$p['id']]=$p;
-        $q=$this->db->prepare('INSERT INTO folgas_planejadas_MBEscala (sigla_cd,id_motorista,origem,destino,assinatura_perfil,id_usuario) VALUES (?,?,?,?,?,?)');
+        $q=$this->db->prepare('INSERT INTO folgas_planejadas_mbescala (sigla_cd,id_motorista,origem,destino,assinatura_perfil,id_usuario) VALUES (?,?,?,?,?,?)');
         $n=0;
         foreach($movs as $m){
             $id=(int)$m['motorista'];$orig=$m['origem'];$dest=$m['destino'];$p=$idx[$id]??null;

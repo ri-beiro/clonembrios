@@ -38,11 +38,11 @@ class VeiculosController {
                 $idVeiculo = isset($_GET['id_veiculo']) ? intval($_GET['id_veiculo']) : 0;
                 $stmt = $this->conn->prepare(
                     "SELECT vr.id_rota, vr.prioridade
-                     FROM veiculo_rotas_MBEscala vr
-                     INNER JOIN veiculos_MBEscala v
+                     FROM veiculo_rotas_mbescala vr
+                     INNER JOIN veiculos_mbescala v
                         ON v.id = vr.id_veiculo
                        AND v.sigla_cd = ?
-                     INNER JOIN rotas_MBEscala r
+                     INNER JOIN rotas_mbescala r
                         ON r.id = vr.id_rota
                        AND r.sigla_cd = ?
                      WHERE vr.id_veiculo = ?"
@@ -52,7 +52,7 @@ class VeiculosController {
 
             // ── TIPOS DE VEÍCULO (absorvido de TiposVeiculoController) ────────
             } elseif ($action === 'listarTipos') {
-                $stmt = $this->conn->prepare("SELECT * FROM tipos_veiculo_MBEscala WHERE sigla_cd = ? ORDER BY descricao ASC");
+                $stmt = $this->conn->prepare("SELECT * FROM tipos_veiculo_mbescala WHERE sigla_cd = ? ORDER BY descricao ASC");
                 $stmt->execute([$this->sigla_cd]);
                 echo json_encode($stmt->fetchAll(PDO::FETCH_ASSOC));
             }
@@ -89,7 +89,7 @@ class VeiculosController {
                         $anterior = $this->travarVeiculo($idVeiculo);
                     }
                     // Tipo de veículo deve ser cadastrado no mesmo CD.
-                    $type = $this->conn->prepare('SELECT id FROM tipos_veiculo_MBEscala WHERE id=? AND sigla_cd=?');
+                    $type = $this->conn->prepare('SELECT id FROM tipos_veiculo_mbescala WHERE id=? AND sigla_cd=?');
                     $type->execute([(int)$data['id_tipo_veiculo'], $this->sigla_cd]);
                     if (!$type->fetchColumn()) throw new InvalidArgumentException('Tipo de veículo não pertence ao CD.');
                     // TDD #64: validar TODOS os vínculos antes de executar DELETE/INSERT.
@@ -118,7 +118,7 @@ class VeiculosController {
                                 $rotasPorPrioridade[$idRota] ??= 'Primaria';
                             }
                         }
-                        $chkRota = $this->conn->prepare('SELECT id FROM rotas_MBEscala WHERE id=? AND sigla_cd=?');
+                        $chkRota = $this->conn->prepare('SELECT id FROM rotas_mbescala WHERE id=? AND sigla_cd=?');
                         foreach ($rotasPorPrioridade as $idRota => $_) {
                             $chkRota->execute([$idRota, $this->sigla_cd]);
                             if (!$chkRota->fetchColumn()) throw new InvalidArgumentException('Rota não pertence ao CD: '.$idRota);
@@ -142,7 +142,7 @@ class VeiculosController {
                                 }
                             }
                         }
-                        $stmt = $this->conn->prepare('UPDATE veiculos_MBEscala SET placa=?, id_tipo_veiculo=?, status=? WHERE id=? AND sigla_cd=?');
+                        $stmt = $this->conn->prepare('UPDATE veiculos_mbescala SET placa=?, id_tipo_veiculo=?, status=? WHERE id=? AND sigla_cd=?');
                         $stmt->execute([$data['placa'], $data['id_tipo_veiculo'], $data['status'], $veiculo_id, $this->sigla_cd]);
                         if ($data['status'] === 'Disponivel' && ($tipoAlterado || $statusAlterado)) {
                             $this->revalidarEscalasDoVeiculo($veiculo_id, (int)$data['id_tipo_veiculo']);
@@ -152,15 +152,15 @@ class VeiculosController {
                                 ['status'=>$data['status']], $motivoStatus);
                         }
                     } else {
-                        $stmt = $this->conn->prepare("INSERT INTO veiculos_MBEscala (placa, id_tipo_veiculo, status, sigla_cd) VALUES (?, ?, ?, ?)");
+                        $stmt = $this->conn->prepare("INSERT INTO veiculos_mbescala (placa, id_tipo_veiculo, status, sigla_cd) VALUES (?, ?, ?, ?)");
                         $stmt->execute([$data['placa'], $data['id_tipo_veiculo'], $data['status'], $this->sigla_cd]);
                         $veiculo_id = $this->conn->lastInsertId();
                     }
 
                     // Manter os vínculos existentes quando o formulário não enviou listas de rotas.
                     if ($listasEnviadas) {
-                        $this->conn->prepare('DELETE FROM veiculo_rotas_MBEscala WHERE id_veiculo=?')->execute([$veiculo_id]);
-                        $stmtIns = $this->conn->prepare('INSERT INTO veiculo_rotas_MBEscala (id_veiculo,id_rota,prioridade) VALUES (?,?,?)');
+                        $this->conn->prepare('DELETE FROM veiculo_rotas_mbescala WHERE id_veiculo=?')->execute([$veiculo_id]);
+                        $stmtIns = $this->conn->prepare('INSERT INTO veiculo_rotas_mbescala (id_veiculo,id_rota,prioridade) VALUES (?,?,?)');
                         foreach ($rotasPorPrioridade as $idRota => $prioridade) {
                             $stmtIns->execute([$veiculo_id, $idRota, $prioridade]);
                         }
@@ -200,7 +200,7 @@ class VeiculosController {
 
     private function travarVeiculo(int $id): array
     {
-        $stmt = $this->conn->prepare('SELECT id, id_tipo_veiculo, status FROM veiculos_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+        $stmt = $this->conn->prepare('SELECT id, id_tipo_veiculo, status FROM veiculos_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
         $stmt->execute([$id, $this->sigla_cd]);
         $veiculo = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$veiculo) throw new OutOfBoundsException('Veículo não encontrado neste CD.');
@@ -232,7 +232,7 @@ class VeiculosController {
                     $this->responderImpacto($afetadas);
                     return;
                 }
-                $stmt = $this->conn->prepare("UPDATE veiculos_MBEscala SET status='Inativo' WHERE id=? AND sigla_cd=?");
+                $stmt = $this->conn->prepare("UPDATE veiculos_mbescala SET status='Inativo' WHERE id=? AND sigla_cd=?");
                 $stmt->execute([$id, $this->sigla_cd]);
                 $this->frota->auditar($id, 'veiculo_inativado', ['status'=>$anterior['status']],
                     ['status'=>'Inativo'], $motivo);
@@ -272,7 +272,7 @@ class VeiculosController {
         try {
             $this->conn->beginTransaction();
             if ($id !== null) {
-                $owner = $this->conn->prepare('SELECT id FROM tipos_veiculo_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                $owner = $this->conn->prepare('SELECT id FROM tipos_veiculo_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                 $owner->execute([$id, $this->sigla_cd]);
                 if (!$owner->fetchColumn()) {
                     $this->conn->rollBack();
@@ -280,22 +280,22 @@ class VeiculosController {
                     echo json_encode(['status' => 'erro', 'msg' => 'Tipo de veículo não encontrado neste CD.']);
                     return;
                 }
-                $anterior = $this->conn->prepare('SELECT tempo_setup_minutos, tempo_carregamento_minutos FROM tipos_veiculo_MBEscala WHERE id=? AND sigla_cd=?');
+                $anterior = $this->conn->prepare('SELECT tempo_setup_minutos, tempo_carregamento_minutos FROM tipos_veiculo_mbescala WHERE id=? AND sigla_cd=?');
                 $anterior->execute([$id, $this->sigla_cd]);
                 $temposAnteriores = $anterior->fetch(PDO::FETCH_ASSOC);
                 $aumentouTempo = (int)$setup > (int)($temposAnteriores['tempo_setup_minutos'] ?? 0)
                     || (int)$carregamento > (int)($temposAnteriores['tempo_carregamento_minutos'] ?? 0);
                 $veiculosAfetados = [];
                 if ($aumentouTempo) {
-                    $veiculos = $this->conn->prepare('SELECT id FROM veiculos_MBEscala WHERE id_tipo_veiculo=? AND sigla_cd=? ORDER BY id FOR UPDATE');
+                    $veiculos = $this->conn->prepare('SELECT id FROM veiculos_mbescala WHERE id_tipo_veiculo=? AND sigla_cd=? ORDER BY id FOR UPDATE');
                     $veiculos->execute([$id, $this->sigla_cd]);
                     while ($veiculo = $veiculos->fetch(PDO::FETCH_ASSOC)) $veiculosAfetados[] = (int)$veiculo['id'];
                 }
-                $stmt = $this->conn->prepare('UPDATE tipos_veiculo_MBEscala SET descricao=?, tempo_setup_minutos=?, tempo_carregamento_minutos=? WHERE id=? AND sigla_cd=?');
+                $stmt = $this->conn->prepare('UPDATE tipos_veiculo_mbescala SET descricao=?, tempo_setup_minutos=?, tempo_carregamento_minutos=? WHERE id=? AND sigla_cd=?');
                 $stmt->execute([trim($data['descricao']), $setup, $carregamento, $id, $this->sigla_cd]);
                 foreach ($veiculosAfetados as $idVeiculo) $this->revalidarEscalasDoVeiculo($idVeiculo, $id);
             } else {
-                $stmt = $this->conn->prepare('INSERT INTO tipos_veiculo_MBEscala (descricao, tempo_setup_minutos, tempo_carregamento_minutos, sigla_cd) VALUES (?, ?, ?, ?)');
+                $stmt = $this->conn->prepare('INSERT INTO tipos_veiculo_mbescala (descricao, tempo_setup_minutos, tempo_carregamento_minutos, sigla_cd) VALUES (?, ?, ?, ?)');
                 $stmt->execute([trim($data['descricao']), $setup, $carregamento, $this->sigla_cd]);
             }
             $this->conn->commit();
@@ -315,11 +315,11 @@ class VeiculosController {
                 e.data_escala, e.hora_saida_manual, e.duracao_manual, e.atraso_minutos,
                 COALESCE(e.hora_saida_snapshot,r.horario_saida) AS horario_saida,
                 COALESCE(e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_estimada_hs
-            FROM escalas_MBEscala e
-            JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=?
-            JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e
+            JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id_veiculo=? AND COALESCE(e.status_escala,'Prevista')<>'Cancelada' AND $ocupFim>?
             ORDER BY e.data_escala, e.id FOR UPDATE");
         $stmt->execute([$this->sigla_cd, $idVeiculo, date('Y-m-d H:i:s')]);
@@ -341,7 +341,7 @@ class VeiculosController {
     private function excluirTipo(int $id): void {
         try {
             $this->conn->beginTransaction();
-            $owner = $this->conn->prepare('SELECT id FROM tipos_veiculo_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+            $owner = $this->conn->prepare('SELECT id FROM tipos_veiculo_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
             $owner->execute([$id, $this->sigla_cd]);
             if (!$owner->fetchColumn()) {
                 $this->conn->rollBack();
@@ -349,7 +349,7 @@ class VeiculosController {
                 echo json_encode(['status' => 'erro', 'msg' => 'Tipo de veículo não encontrado neste CD.']);
                 return;
             }
-            $stmt = $this->conn->prepare('DELETE FROM tipos_veiculo_MBEscala WHERE id=? AND sigla_cd=?');
+            $stmt = $this->conn->prepare('DELETE FROM tipos_veiculo_mbescala WHERE id=? AND sigla_cd=?');
             $stmt->execute([$id, $this->sigla_cd]);
             $this->conn->commit();
             echo json_encode(['status' => 'sucesso', 'msg' => 'Tipo de veículo removido.']);

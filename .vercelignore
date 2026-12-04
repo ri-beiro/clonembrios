@@ -1,0 +1,6 @@
+tests/
+docs/
+kustomize/
+specs/
+.github/
+*.md

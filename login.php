@@ -3,6 +3,7 @@
  * login.php — MBEscala V2.6
  */
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/auth/db_session.php';
 
 // SECURITY: cookies de sessão com HttpOnly + Secure + SameSite
 if (session_status() === PHP_SESSION_NONE) {
@@ -15,6 +16,9 @@ if (session_status() === PHP_SESSION_NONE) {
     ]);
     session_start();
 }
+
+// Modo de teste sem login: vai direto para o sistema.
+mbLoginAutomatico();
 
 if (!empty($_SESSION['sigla_cd'])) {
     header('Location: index.php');
@@ -79,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 password_verify('dummy', $dummyHash);
                 $erro = "Muitas tentativas falhas. Tente novamente em $bloqueioMinutos minutos.";
             } else {
-                $stmt = $pdo->prepare("SELECT id, username, password_hash, sigla_cd, perfil_acesso, is_superadmin FROM usuarios_MBEscala WHERE username = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, username, password_hash, sigla_cd, perfil_acesso, is_superadmin FROM usuarios_mbescala WHERE username = ? LIMIT 1");
                 $stmt->execute([$username]);
                 $user = $stmt->fetch(PDO::FETCH_ASSOC);
 

@@ -104,13 +104,13 @@ if (empty($adminUsuariosAtivo) || !mbHasMenu('administracao.usuarios')) {
 
     <div class="admin-card">
         <h3>Usuários Cadastrados</h3>
-        <?php if (empty($usuarios_MBEscala)): ?>
+        <?php if (empty($usuarios_mbescala)): ?>
             <div style="text-align:center;padding:32px;color:var(--text-muted);font-size:13px">Nenhum usuário cadastrado.</div>
         <?php else: ?>
         <table class="table-adm">
             <thead><tr><th>Login</th><th>CD</th><th>Nível</th><th>Opções</th><th>Cadastrado em</th><th>Ações</th></tr></thead>
             <tbody>
-            <?php foreach ($usuarios_MBEscala as $u): $isMe = (intval($u['id']) === intval($_SESSION['user_id'] ?? 0)); ?>
+            <?php foreach ($usuarios_mbescala as $u): $isMe = (intval($u['id']) === intval($_SESSION['user_id'] ?? 0)); ?>
             <tr style="<?= $isMe ? 'background:rgba(99,102,241,0.05)' : '' ?>">
                 <td style="font-weight:600;color:var(--text)">
                     <?= htmlspecialchars($u['username']) ?>
@@ -155,7 +155,7 @@ if (empty($adminUsuariosAtivo) || !mbHasMenu('administracao.usuarios')) {
             </tbody>
         </table>
         <nav class="mb-data-pager" aria-label="Paginação de usuários">
-            <span class="mb-page-count"><?= $offsetUsuarios + 1 ?>–<?= $offsetUsuarios + count($usuarios_MBEscala) ?> de <?= $totalUsuarios ?> usuários</span>
+            <span class="mb-page-count"><?= $offsetUsuarios + 1 ?>–<?= $offsetUsuarios + count($usuarios_mbescala) ?> de <?= $totalUsuarios ?> usuários</span>
             <?php if ($totalPaginas > 1): ?>
             <div class="mb-page-actions">
                 <?php if ($pagina > 1): ?>

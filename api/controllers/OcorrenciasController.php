@@ -78,8 +78,8 @@ class OcorrenciasController {
                 $ate = isset($_GET['ate']) ? $_GET['ate'] : null;
 
                 $sql    = "SELECT o.*, m.nome as motorista_nome, m.grupo as motorista_grupo
-                           FROM ocorrencias_MBEscala o
-                           JOIN motoristas_MBEscala m ON o.id_motorista = m.id
+                           FROM ocorrencias_mbescala o
+                           JOIN motoristas_mbescala m ON o.id_motorista = m.id
                            WHERE m.sigla_cd = ?";
                 $params = [$this->sigla_cd];
 
@@ -145,7 +145,7 @@ class OcorrenciasController {
                 }
 
                 // Valida motorista do CD
-                $stmtM = $this->conn->prepare("SELECT id, nome FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ? FOR UPDATE");
+                $stmtM = $this->conn->prepare("SELECT id, nome FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ? FOR UPDATE");
                 $stmtM->execute([$data['id_motorista'], $this->sigla_cd]);
                 $mot = $stmtM->fetch(PDO::FETCH_ASSOC);
                 if (!$mot) {
@@ -163,7 +163,7 @@ class OcorrenciasController {
                     // Insere um registro por dia no intervalo
                     $dias = $this->gerarDias($data['data_inicio'], $data['data_fim']);
                     try {
-                        $sql  = "INSERT INTO ocorrencias_MBEscala (id_motorista, data, tipo, observacao)
+                        $sql  = "INSERT INTO ocorrencias_mbescala (id_motorista, data, tipo, observacao)
                                  VALUES (?, ?, ?, ?)
                                  ON DUPLICATE KEY UPDATE tipo=VALUES(tipo), observacao=VALUES(observacao)";
                         $stmt = $this->conn->prepare($sql);
@@ -173,7 +173,7 @@ class OcorrenciasController {
                         // Desaloca escalas de todo o período
                         $idsEventos = [];
                         if ($data['tipo'] === 'Atestado') {
-                            $identificar = $this->conn->prepare("SELECT id,data FROM ocorrencias_MBEscala WHERE id_motorista=? AND tipo='Atestado' AND data BETWEEN ? AND ? FOR UPDATE");
+                            $identificar = $this->conn->prepare("SELECT id,data FROM ocorrencias_mbescala WHERE id_motorista=? AND tipo='Atestado' AND data BETWEEN ? AND ? FOR UPDATE");
                             $identificar->execute([$data['id_motorista'], $data['data_inicio'], $data['data_fim']]);
                             foreach ($identificar->fetchAll(PDO::FETCH_ASSOC) as $evento) $idsEventos[$evento['data']] = (int)$evento['id'];
                             if (count($idsEventos) !== count($dias)) throw new LogicException('Período incompleto.');
@@ -197,7 +197,7 @@ class OcorrenciasController {
                 $folgaManual = in_array($data['tipo'], MovimentacaoFolga::TIPOS, true);
                 $idsFolga = [];
                 if ($folgaManual) {
-                    $consulta = $this->conn->prepare("SELECT tipo FROM ocorrencias_MBEscala
+                    $consulta = $this->conn->prepare("SELECT tipo FROM ocorrencias_mbescala
                         WHERE id_motorista=? AND data=? AND tipo IN ('Folga','Folga Semanal') FOR UPDATE");
                     $consulta->execute([$data['id_motorista'], $data['data']]);
                     if ($consulta->fetchColumn()) {
@@ -231,7 +231,7 @@ class OcorrenciasController {
                         }
                     }
                 }
-                $sql  = "INSERT INTO ocorrencias_MBEscala
+                $sql  = "INSERT INTO ocorrencias_mbescala
                          (id_motorista, data, tipo, observacao, hora_inicio, hora_fim, starts_at, ends_at)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                          ON DUPLICATE KEY UPDATE
@@ -250,7 +250,7 @@ class OcorrenciasController {
 
                 $idOcorrencia = null;
                 if ($folgaManual || in_array($data['tipo'], ['Atestado','Declaracao_Horas'], true)) {
-                    $identificar = $this->conn->prepare("SELECT id FROM ocorrencias_MBEscala
+                    $identificar = $this->conn->prepare("SELECT id FROM ocorrencias_mbescala
                         WHERE id_motorista=? AND data=? AND tipo=? FOR UPDATE");
                     $identificar->execute([$data['id_motorista'],$data['data'],$data['tipo']]);
                     $idOcorrencia = (int)$identificar->fetchColumn();
@@ -275,8 +275,8 @@ class OcorrenciasController {
                     echo json_encode(['status' => 'erro', 'msg' => 'Acesso negado.']);
                     return;
                 }
-                $stmtChk = $this->conn->prepare("SELECT o.tipo,m.sigla_cd FROM ocorrencias_MBEscala o
-                    JOIN motoristas_MBEscala m ON o.id_motorista=m.id WHERE o.id=? FOR UPDATE");
+                $stmtChk = $this->conn->prepare("SELECT o.tipo,m.sigla_cd FROM ocorrencias_mbescala o
+                    JOIN motoristas_mbescala m ON o.id_motorista=m.id WHERE o.id=? FOR UPDATE");
                 $stmtChk->execute([$data['id']]);
                 $ocorrencia = $stmtChk->fetch(PDO::FETCH_ASSOC);
                 if (!$ocorrencia || $ocorrencia['sigla_cd'] !== $this->sigla_cd) {
@@ -291,8 +291,8 @@ class OcorrenciasController {
                 }
 
                 $stmt = $this->conn->prepare(
-                    "DELETE o FROM ocorrencias_MBEscala o
-                     INNER JOIN motoristas_MBEscala m ON m.id = o.id_motorista AND m.sigla_cd = ?
+                    "DELETE o FROM ocorrencias_mbescala o
+                     INNER JOIN motoristas_mbescala m ON m.id = o.id_motorista AND m.sigla_cd = ?
                      WHERE o.id = ?"
                 );
                 $stmt->execute([$this->sigla_cd, $data['id']]);
@@ -313,14 +313,14 @@ class OcorrenciasController {
                     echo json_encode(['status'=>'erro','msg'=>'A exclusão de folgas por período está indisponível.']);
                     return;
                 }
-                $stmtChk = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ?");
+                $stmtChk = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ?");
                 $stmtChk->execute([$data['id_motorista'], $this->sigla_cd]);
                 if (!$stmtChk->fetchColumn()) {
                     echo json_encode(['status' => 'erro', 'msg' => 'Motorista não pertence ao CD.']);
                     return;
                 }
                 $stmt = $this->conn->prepare(
-                    "DELETE FROM ocorrencias_MBEscala WHERE id_motorista = ? AND tipo = ? AND data BETWEEN ? AND ?"
+                    "DELETE FROM ocorrencias_mbescala WHERE id_motorista = ? AND tipo = ? AND data BETWEEN ? AND ?"
                 );
                 $stmt->execute([$data['id_motorista'], $data['tipo'], $data['data_inicio'], $data['data_fim']]);
                 echo json_encode(['status' => 'sucesso', 'msg' => "Período de {$data['tipo']} removido ({$data['data_inicio']} → {$data['data_fim']})."]);
@@ -335,8 +335,8 @@ class OcorrenciasController {
                     return;
                 }
 
-                $stmtOwner = $this->conn->prepare("SELECT o.id_motorista,o.tipo FROM ocorrencias_MBEscala o
-                    JOIN motoristas_MBEscala m ON m.id=o.id_motorista AND m.sigla_cd=?
+                $stmtOwner = $this->conn->prepare("SELECT o.id_motorista,o.tipo FROM ocorrencias_mbescala o
+                    JOIN motoristas_mbescala m ON m.id=o.id_motorista AND m.sigla_cd=?
                     WHERE o.id=? FOR UPDATE");
                 $stmtOwner->execute([$this->sigla_cd, (int)$data['id']]);
                 $ocorrencia = $stmtOwner->fetch(PDO::FETCH_ASSOC);
@@ -354,8 +354,8 @@ class OcorrenciasController {
                 }
 
                 $stmt = $this->conn->prepare(
-                    "UPDATE ocorrencias_MBEscala o
-                     INNER JOIN motoristas_MBEscala m ON m.id = o.id_motorista AND m.sigla_cd = ?
+                    "UPDATE ocorrencias_mbescala o
+                     INNER JOIN motoristas_mbescala m ON m.id = o.id_motorista AND m.sigla_cd = ?
                      SET o.tipo=?, o.observacao=?, o.hora_inicio=?, o.hora_fim=?,
                          o.starts_at=NULL, o.ends_at=NULL, o.data=?
                      WHERE o.id=?"
@@ -450,18 +450,18 @@ class OcorrenciasController {
                 DATE_SUB(TIMESTAMP(e.data_escala, COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida)),
                     INTERVAL GREATEST(COALESCE(t.tempo_carregamento_minutos,0),0) MINUTE) AS inicio,
                 $fimOperacional AS fim_operacional, a.id AS id_atraso, COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_programada
-            FROM escalas_MBEscala e
-            JOIN motoristas_MBEscala m ON m.id=e.id_motorista AND m.sigla_cd=?
-            LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo
-            LEFT JOIN atrasos_MBEscala a ON a.id_escala=e.id
+            FROM escalas_mbescala e
+            JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
+            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo
+            LEFT JOIN atrasos_mbescala a ON a.id_escala=e.id
             WHERE e.id_motorista=? AND (r.sigla_cd=? OR e.id_rota IS NULL)
               AND e.data_escala <= DATE_ADD(DATE(?), INTERVAL 1 DAY) AND e.status_escala <> 'Cancelada'
             ORDER BY inicio, e.id FOR UPDATE");
         $q->execute([$this->sigla_cd,$idMotorista,$this->sigla_cd,$fim]);
         $engine=new EscalaEngine($this->conn,$this->sigla_cd);
-        $update=$this->conn->prepare("UPDATE escalas_MBEscala SET id_motorista=NULL,status_escala='Extra Pendente' WHERE id=?");
+        $update=$this->conn->prepare("UPDATE escalas_mbescala SET id_motorista=NULL,status_escala='Extra Pendente' WHERE id=?");
         $escalas = $q->fetchAll(PDO::FETCH_ASSOC);
         $execucoes = (new ExecucaoTemporal($this->conn, $this->sigla_cd))->vigentes(array_map(static fn($e)=>(int)$e['id'], $escalas));
         $agora = ExecucaoTemporal::agora();
@@ -532,14 +532,14 @@ class OcorrenciasController {
     }
 
     private function exigirDatasNaoPublicadas(DateTimeImmutable $inicio, DateTimeImmutable $fim): void {
-        $q=$this->conn->prepare('SELECT data_escala FROM escala_publicacoes_MBEscala WHERE sigla_cd=? AND data_escala BETWEEN ? AND ? LIMIT 1 FOR UPDATE');
+        $q=$this->conn->prepare('SELECT data_escala FROM escala_publicacoes_mbescala WHERE sigla_cd=? AND data_escala BETWEEN ? AND ? LIMIT 1 FOR UPDATE');
         $q->execute([$this->sigla_cd,$inicio->format('Y-m-d'),$fim->modify('-1 second')->format('Y-m-d')]);
         if ($q->fetchColumn() !== false) throw new FolgaReplanejamentoBloqueado('A folga ou uma viagem afetada ocupa data já publicada. Revise a escala com a operação antes de registrar.');
     }
 
     /** Capacity Planning para novo lançamento de Folga */
     private function checkCapacidade($data, $id_motorista) {
-        $stmtCfg = $this->conn->prepare("SELECT reserva_domingo, reserva_segunda, reserva_terca, reserva_quarta, reserva_quinta, reserva_sexta, reserva_sabado FROM configuracoes_cd_MBEscala WHERE sigla_cd = ?");
+        $stmtCfg = $this->conn->prepare("SELECT reserva_domingo, reserva_segunda, reserva_terca, reserva_quarta, reserva_quinta, reserva_sexta, reserva_sabado FROM configuracoes_cd_mbescala WHERE sigla_cd = ?");
         $stmtCfg->execute([$this->sigla_cd]);
         $cfg = $stmtCfg->fetch(PDO::FETCH_ASSOC);
 
@@ -547,24 +547,24 @@ class OcorrenciasController {
         $cols = ['reserva_domingo', 'reserva_segunda', 'reserva_terca', 'reserva_quarta', 'reserva_quinta', 'reserva_sexta', 'reserva_sabado'];
         $min_reserva = intval($cfg[$cols[$w]] ?? 2);
 
-        $stmtTotalMot = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_MBEscala WHERE sigla_cd = ? AND status = 'Disponivel' AND grupo != 'Inspecao'");
+        $stmtTotalMot = $this->conn->prepare("SELECT COUNT(*) FROM motoristas_mbescala WHERE sigla_cd = ? AND status = 'Disponivel' AND grupo != 'Inspecao'");
         $stmtTotalMot->execute([$this->sigla_cd]);
         $totalMot = intval($stmtTotalMot->fetchColumn());
 
         $stmtOcorrencias = $this->conn->prepare("SELECT COUNT(DISTINCT o.id_motorista)
-            FROM ocorrencias_MBEscala o JOIN motoristas_MBEscala m ON o.id_motorista=m.id
+            FROM ocorrencias_mbescala o JOIN motoristas_mbescala m ON o.id_motorista=m.id
             WHERE m.sigla_cd=? AND m.status='Disponivel' AND m.grupo!='Inspecao'
               AND o.data=? AND o.id_motorista<>?
               AND o.tipo IN ('Folga','Folga Semanal','Atestado','Ferias','Licenca/Afastamento')");
         $stmtOcorrencias->execute([$this->sigla_cd, $data, $id_motorista]);
-        $stmtCandidato=$this->conn->prepare("SELECT COUNT(*) FROM motoristas_MBEscala WHERE id=? AND sigla_cd=? AND status='Disponivel' AND grupo!='Inspecao'");
+        $stmtCandidato=$this->conn->prepare("SELECT COUNT(*) FROM motoristas_mbescala WHERE id=? AND sigla_cd=? AND status='Disponivel' AND grupo!='Inspecao'");
         $stmtCandidato->execute([$id_motorista,$this->sigla_cd]);
         $totalOc = intval($stmtOcorrencias->fetchColumn()) + intval($stmtCandidato->fetchColumn());
 
         $diasArr = ['Domingo', 'Segunda-feira', 'Terca-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sabado'];
         $diaSemana = $diasArr[date('w', strtotime($data))];
 
-        $stmtRotas = $this->conn->prepare("SELECT COUNT(*) FROM rotas_MBEscala WHERE sigla_cd = ? AND situacao = 'Ativa' AND dia_semana = ?");
+        $stmtRotas = $this->conn->prepare("SELECT COUNT(*) FROM rotas_mbescala WHERE sigla_cd = ? AND situacao = 'Ativa' AND dia_semana = ?");
         $stmtRotas->execute([$this->sigla_cd, $diaSemana]);
         $totalRotas = intval($stmtRotas->fetchColumn());
 

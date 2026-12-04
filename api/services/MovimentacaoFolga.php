@@ -15,7 +15,7 @@ final class MovimentacaoFolga
     public function prever(int $motorista, string $origem, string $destino): array
     {
         $this->travarMotorista($motorista);
-        $this->db->query('SELECT token FROM folgas_movimentos_MBEscala LIMIT 0');
+        $this->db->query('SELECT token FROM folgas_movimentos_mbescala LIMIT 0');
         return $this->calcular($motorista, $origem, $destino)['previa'];
     }
 
@@ -30,7 +30,7 @@ final class MovimentacaoFolga
         if ($propria) $this->db->beginTransaction();
         try {
             $this->travarMotorista($motorista);
-            $stmt = $this->db->prepare('SELECT id_usuario,motivo,antes,depois FROM folgas_movimentos_MBEscala
+            $stmt = $this->db->prepare('SELECT id_usuario,motivo,antes,depois FROM folgas_movimentos_mbescala
                 WHERE sigla_cd=? AND id_motorista=? AND token=? FOR UPDATE');
             $stmt->execute([$this->cd, $motorista, $token]);
             $recibo = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -54,9 +54,9 @@ final class MovimentacaoFolga
             }
             $antes = $plano['antes'];
             $depois = $plano['depois'];
-            $this->db->prepare('UPDATE ocorrencias_MBEscala SET data=?, starts_at=?, ends_at=? WHERE id=? AND id_motorista=?')
+            $this->db->prepare('UPDATE ocorrencias_mbescala SET data=?, starts_at=?, ends_at=? WHERE id=? AND id_motorista=?')
                 ->execute([$destino, $depois['starts_at'], $depois['ends_at'], $antes['id'], $motorista]);
-            $this->db->prepare('INSERT INTO folgas_movimentos_MBEscala
+            $this->db->prepare('INSERT INTO folgas_movimentos_mbescala
                 (sigla_cd,id_motorista,token,id_ocorrencia,id_usuario,motivo,antes,depois,confirmado_em)
                 VALUES (?,?,?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([
                     $this->cd, $motorista, $token, $antes['id'], $ator, $motivo,
@@ -72,7 +72,7 @@ final class MovimentacaoFolga
 
     private function travarMotorista(int $motorista): void
     {
-        $stmt = $this->db->prepare('SELECT id FROM motoristas_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+        $stmt = $this->db->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
         $stmt->execute([$motorista, $this->cd]);
         if (!$stmt->fetchColumn()) throw new OutOfBoundsException('Motorista não encontrado neste CD.');
     }
@@ -86,7 +86,7 @@ final class MovimentacaoFolga
             throw new InvalidArgumentException('Informe duas datas válidas e distintas.');
         }
         $stmt = $this->db->prepare("SELECT id,id_motorista,data,tipo,observacao,hora_inicio,hora_fim,starts_at,ends_at
-            FROM ocorrencias_MBEscala WHERE id_motorista=? AND data=? AND tipo IN ('Folga','Folga Semanal') ORDER BY id FOR UPDATE");
+            FROM ocorrencias_mbescala WHERE id_motorista=? AND data=? AND tipo IN ('Folga','Folga Semanal') ORDER BY id FOR UPDATE");
         $stmt->execute([$motorista, $origem]);
         $registros = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if (!$registros) throw new OutOfBoundsException('Não existe folga na data de origem.');
@@ -165,10 +165,10 @@ final class MovimentacaoFolga
         $primeiroDia = $inicio->format('Y-m-d');
         $ultimoDia = $fim->setTimestamp($fim->getTimestamp() - 1)->format('Y-m-d');
         $stmt = $this->db->prepare("SELECT e.id,e.id_rota,e.data_escala,r.sigla_cd,$inicioSql AS inicio,$fimSql AS fim
-            FROM escalas_MBEscala e LEFT JOIN rotas_MBEscala r ON r.id=e.id_rota
-            LEFT JOIN veiculos_MBEscala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
-            LEFT JOIN tipos_veiculo_MBEscala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN atrasos_MBEscala ar ON ar.id_escala=e.id
+            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id_motorista=? AND e.status_escala<>'Cancelada'
               AND (($inicioSql < ? AND $fimSql > ?)
                    OR (e.id_rota IS NULL AND e.data_escala BETWEEN ? AND ?))

@@ -317,9 +317,9 @@ class EscalaController {
                                 e.status_escala,
                                 r.grupo_exigido,r.horario_saida,r.duracao_estimada_hs,r.is_pernoite,r.is_restrito,e.atraso_minutos,
                                 e.id_ajudante
-                         FROM escalas_MBEscala e
-                         LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id AND r.sigla_cd = ?
-                         LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista AND m.sigla_cd = ?
+                         FROM escalas_mbescala e
+                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id AND r.sigla_cd = ?
+                         LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );
                     $stmtInfo->execute([$this->engine->getSiglaCd(), $this->engine->getSiglaCd(), $idEscala,
@@ -350,7 +350,7 @@ class EscalaController {
 
                     if ($idMotorista !== false && $idMotorista !== null) {
                         $stmtMotorista = $this->db->prepare(
-                            'SELECT id, grupo, grupos_adicionais FROM motoristas_MBEscala WHERE id = ? AND sigla_cd = ? LIMIT 1 FOR UPDATE'
+                            'SELECT id, grupo, grupos_adicionais FROM motoristas_mbescala WHERE id = ? AND sigla_cd = ? LIMIT 1 FOR UPDATE'
                         );
                         $stmtMotorista->execute([$idMotorista, $this->engine->getSiglaCd()]);
                         $motoristaAlterado = $stmtMotorista->fetch(PDO::FETCH_ASSOC);
@@ -377,7 +377,7 @@ class EscalaController {
                     $idMotEfetivo = ($idMotorista !== false) ? $idMotorista : $escInfo['id_motorista'];
                     $idAjudanteEfetivo = ($idAjudante !== false) ? $idAjudante : $escInfo['id_ajudante'];
                     if ($idMotEfetivo) {
-                        $lock=$this->db->prepare('SELECT id FROM motoristas_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                        $lock=$this->db->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                         $lock->execute([$idMotEfetivo,$this->engine->getSiglaCd()]);
                         if (!$lock->fetchColumn()) {
                             http_response_code(409);echo json_encode(['status'=>'erro','msg'=>'Motorista indisponível neste CD.']);return;
@@ -394,7 +394,7 @@ class EscalaController {
                         return;
                     }
                     if ($idAjudanteEfetivo) {
-                        $lock=$this->db->prepare('SELECT id FROM ajudantes_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                        $lock=$this->db->prepare('SELECT id FROM ajudantes_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                         $lock->execute([$idAjudanteEfetivo,$this->engine->getSiglaCd()]);
                         if (!$lock->fetchColumn() || !$this->engine->validarAjudanteDisponivel($idAjudanteEfetivo,$rotaEfetiva,$escInfo['data_escala'],$idEscala)) {
                             http_response_code(409);echo json_encode(['status'=>'erro','msg'=>'Ajudante indisponível ou sobreposto a outra escala.']);return;
@@ -414,7 +414,7 @@ class EscalaController {
                     }
                     $idTipoVeiculoEfetivo=null;
                     if ($idVeiculoEfetivo) {
-                        $lock=$this->db->prepare('SELECT id_tipo_veiculo FROM veiculos_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                        $lock=$this->db->prepare('SELECT id_tipo_veiculo FROM veiculos_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                         $lock->execute([$idVeiculoEfetivo,$this->engine->getSiglaCd()]);
                         $idTipoVeiculoEfetivo=$lock->fetchColumn();
                         if ($idTipoVeiculoEfetivo===false) {
@@ -445,7 +445,7 @@ class EscalaController {
                     // Uma escala sem rota nao pode receber veiculo por esta edicao.
                     $idVeiculoTestar = $idVeiculo !== false ? $idVeiculo : $escInfo['id_veiculo'];
                     if ($idVeiculoTestar && ($idVeiculo !== false || $idMotorista !== false && $idMotEfetivo || $idAjudante !== false)) {
-                        $lock=$this->db->prepare('SELECT id FROM veiculos_MBEscala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                        $lock=$this->db->prepare('SELECT id FROM veiculos_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
                         $lock->execute([$idVeiculoTestar,$this->engine->getSiglaCd()]);
                         if (!$lock->fetchColumn()) {
                             http_response_code(409);echo json_encode(['status'=>'erro','msg'=>'Veículo indisponível neste CD.']);return;
@@ -492,9 +492,9 @@ class EscalaController {
                     $params[] = $idEscala;
                     $params[] = $this->engine->getSiglaCd();
                     $params[] = $this->engine->getSiglaCd();
-                    $this->db->prepare("UPDATE escalas_MBEscala e SET " . implode(', ', $sets) .
-                        " WHERE e.id = ? AND (EXISTS (SELECT 1 FROM rotas_MBEscala r2 WHERE r2.id = e.id_rota AND r2.sigla_cd = ?)
-                        OR (e.id_rota IS NULL AND EXISTS (SELECT 1 FROM motoristas_MBEscala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))")
+                    $this->db->prepare("UPDATE escalas_mbescala e SET " . implode(', ', $sets) .
+                        " WHERE e.id = ? AND (EXISTS (SELECT 1 FROM rotas_mbescala r2 WHERE r2.id = e.id_rota AND r2.sigla_cd = ?)
+                        OR (e.id_rota IS NULL AND EXISTS (SELECT 1 FROM motoristas_mbescala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))")
                         ->execute($params);
                     if ($idVeiculo !== false || $idVeiculoEfetivo && $statusNovo !== $escInfo['status_escala']) {
                         $this->engine->sincronizarAlocacaoVeiculo($idEscala);
@@ -525,9 +525,9 @@ class EscalaController {
                     // Busca estado ANTES, restrito ao CD corrente
                     $stmtPre = $this->db->prepare(
                         "SELECT e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, r.is_restrito, r.grupo_exigido
-                         FROM escalas_MBEscala e
-                         LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-                         LEFT JOIN motoristas_MBEscala m ON m.id = e.id_motorista
+                         FROM escalas_mbescala e
+                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+                         LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );
                     $stmtPre->execute([$idEscala, $this->engine->getSiglaCd(), $this->engine->getSiglaCd()]);
@@ -556,23 +556,23 @@ class EscalaController {
                     }
                     if ($desalocar_tipo === 'motorista' || $desalocar_tipo === 'ambos') {
                         $this->db->prepare(
-                            "UPDATE escalas_MBEscala e
-                             LEFT JOIN rotas_MBEscala r
+                            "UPDATE escalas_mbescala e
+                             LEFT JOIN rotas_mbescala r
                                 ON r.id = e.id_rota
                                AND r.sigla_cd = ?
                              SET e.id_motorista = NULL,
                                  e.status_escala = IF(e.status_escala = 'Confirmada', 'Extra Pendente', e.status_escala)
                              WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND EXISTS (
-                                 SELECT 1 FROM motoristas_MBEscala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))"
+                                 SELECT 1 FROM motoristas_mbescala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))"
                         )->execute([$this->engine->getSiglaCd(), $idEscala, $this->engine->getSiglaCd(), $this->engine->getSiglaCd()]);
                     }
                     if ($desalocar_tipo === 'veiculo' || $desalocar_tipo === 'ambos') {
                         $this->db->prepare(
-                            "UPDATE escalas_MBEscala e
-                             LEFT JOIN rotas_MBEscala r
+                            "UPDATE escalas_mbescala e
+                             LEFT JOIN rotas_mbescala r
                                 ON r.id = e.id_rota
                                AND r.sigla_cd = ?
-                             LEFT JOIN motoristas_MBEscala m
+                             LEFT JOIN motoristas_mbescala m
                                 ON m.id = e.id_motorista
                              SET e.id_veiculo = NULL,
                                  e.status_escala = IF(e.status_escala = 'Confirmada', 'Extra Pendente', e.status_escala)
@@ -588,13 +588,13 @@ class EscalaController {
                     // Verifica estado final
                     $stmtAfter = $this->db->prepare(
                         "SELECT e.id_motorista, e.id_veiculo, e.id_ajudante, r.is_restrito, r.grupo_exigido
-                         FROM escalas_MBEscala e
-                         LEFT JOIN rotas_MBEscala r
+                         FROM escalas_mbescala e
+                         LEFT JOIN rotas_mbescala r
                             ON r.id = e.id_rota
                            AND r.sigla_cd = ?
                          WHERE e.id = ?
                            AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND EXISTS (
-                               SELECT 1 FROM motoristas_MBEscala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))"
+                               SELECT 1 FROM motoristas_mbescala m2 WHERE m2.id = e.id_motorista AND m2.sigla_cd = ?)))"
                     );
                     $stmtAfter->execute([$this->engine->getSiglaCd(), $idEscala, $this->engine->getSiglaCd(), $this->engine->getSiglaCd()]);
                     $after = $stmtAfter->fetch(PDO::FETCH_ASSOC);
@@ -605,10 +605,10 @@ class EscalaController {
                         return;
                     }
                     if (!$after['id_motorista'] || !$after['id_veiculo']) {
-                        $this->db->prepare("UPDATE escalas_MBEscala SET status_escala = 'Extra Pendente' WHERE id = ?")->execute([$idEscala]);
+                        $this->db->prepare("UPDATE escalas_mbescala SET status_escala = 'Extra Pendente' WHERE id = ?")->execute([$idEscala]);
                     } elseif (MotoristaElegibilidade::exigeAjudante($after) &&
                         (!$after['id_motorista'] || !$after['id_ajudante'])) {
-                        $this->db->prepare("UPDATE escalas_MBEscala SET status_escala = 'Extra Pendente' WHERE id = ?")->execute([$idEscala]);
+                        $this->db->prepare("UPDATE escalas_mbescala SET status_escala = 'Extra Pendente' WHERE id = ?")->execute([$idEscala]);
                     }
 
                     // Auditoria
@@ -641,9 +641,9 @@ class EscalaController {
                     // Busca estado ANTES, restrito ao CD corrente
                     $stmtPre = $this->db->prepare(
                         "SELECT e.id_motorista, e.id_veiculo, e.data_escala
-                         FROM escalas_MBEscala e
-                         LEFT JOIN rotas_MBEscala r ON e.id_rota = r.id
-                         LEFT JOIN motoristas_MBEscala m ON e.id_motorista = m.id
+                         FROM escalas_mbescala e
+                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+                         LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );
                     $stmtPre->execute([$idEscala, $this->engine->getSiglaCd(), $this->engine->getSiglaCd()]);

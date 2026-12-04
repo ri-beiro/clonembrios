@@ -29,9 +29,9 @@ final class ImpactoGanttService
                            e.hora_saida_manual, e.duracao_manual, e.hora_saida_snapshot, e.duracao_snapshot_hs,
                            e.snapshot_origem, e.atraso_minutos,
                            a.duracao_planejada AS duracao_veiculo_planejada
-                      FROM escalas_MBEscala e
-                      JOIN rotas_MBEscala r ON r.id=e.id_rota AND r.sigla_cd=?
-                 LEFT JOIN alocacoes_veiculo_MBEscala a ON a.id_escala=e.id
+                      FROM escalas_mbescala e
+                      JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                 LEFT JOIN alocacoes_veiculo_mbescala a ON a.id_escala=e.id
                      WHERE e.id_rota IN ($marcas)
                        AND e.data_escala >= CURDATE()
                        AND e.status_escala <> 'Cancelada'

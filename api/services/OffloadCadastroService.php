@@ -5,7 +5,7 @@ declare(strict_types=1);
  * MBEscala / TASK 003 - cadastro central de lojas e regras de offload.
  *
  * Usa exclusivamente as tabelas aditivas da TASK 002 para escrita.
- * Nao modifica pegada_cache_MBEscala, rotas_MBEscala ou escalas_MBEscala.
+ * Nao modifica pegada_cache_mbescala, rotas_mbescala ou escalas_mbescala.
  * A autenticacao, o CD da sessao e o CSRF sao impostos pelo roteador.
  */
 require_once __DIR__ . '/OffloadService.php';
@@ -87,7 +87,7 @@ final class OffloadCadastroService
             }
             $lojas[] = $loja;
         }
-        $stmt = $this->conn->prepare('SELECT COUNT(DISTINCT sigla_loja) FROM pegada_cache_MBEscala WHERE sigla_cd = ?');
+        $stmt = $this->conn->prepare('SELECT COUNT(DISTINCT sigla_loja) FROM pegada_cache_mbescala WHERE sigla_cd = ?');
         $stmt->execute([$this->cd]);
         $totalNoCache = (int) $stmt->fetchColumn();
         return [
@@ -187,7 +187,7 @@ final class OffloadCadastroService
         $this->conn->beginTransaction();
         try {
             $stmt = $this->conn->prepare(
-                'SELECT id FROM pegada_cache_MBEscala WHERE sigla_cd = ? AND sigla_loja = ? LIMIT 1'
+                'SELECT id FROM pegada_cache_mbescala WHERE sigla_cd = ? AND sigla_loja = ? LIMIT 1'
             );
             $stmt->execute([$this->cd, $sigla]);
             if (!$stmt->fetchColumn()) {
@@ -218,7 +218,7 @@ final class OffloadCadastroService
                 $this->conn->commit();
                 return ['status' => 'sucesso', 'msg' => 'Cadastro ja estava atualizado. Nenhuma gravacao necessaria.', 'alterou' => false];
             }
-            $usr = $this->conn->prepare('SELECT id FROM usuarios_MBEscala WHERE username = ? LIMIT 1');
+            $usr = $this->conn->prepare('SELECT id FROM usuarios_mbescala WHERE username = ? LIMIT 1');
             $usr->execute([$this->usuario]);
             $idUsuario = $usr->fetchColumn();
             $idUsuario = $idUsuario === false ? null : (int) $idUsuario;

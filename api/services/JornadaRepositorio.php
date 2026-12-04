@@ -27,7 +27,7 @@ final class JornadaRepositorio
         }
         $triagem = null; $condicional = null;
         if ($series['planejamento']===null && $escala['status_escala']!=='Cancelada') {
-            $consultaRota=$this->db->prepare('SELECT * FROM rotas_MBEscala WHERE id=? AND sigla_cd=?');
+            $consultaRota=$this->db->prepare('SELECT * FROM rotas_mbescala WHERE id=? AND sigla_cd=?');
             $consultaRota->execute([$escala['id_rota'],$this->cd]);
             $rota=$consultaRota->fetch(PDO::FETCH_ASSOC);
             if ($rota && $rota['situacao']==='Ativa') {
@@ -48,7 +48,7 @@ final class JornadaRepositorio
 
     private function calcularAssistida(array $escala, array $entrada, bool $lock = false): array
     {
-        $q=$this->db->prepare('SELECT * FROM rotas_MBEscala WHERE id=? AND sigla_cd=?'.($lock?' FOR UPDATE':''));
+        $q=$this->db->prepare('SELECT * FROM rotas_mbescala WHERE id=? AND sigla_cd=?'.($lock?' FOR UPDATE':''));
         $q->execute([$escala['id_rota'],$this->cd]);
         $rota=$q->fetch(PDO::FETCH_ASSOC);
         if (!$rota) throw new DomainException('Rota não encontrada neste CD.',404);
@@ -68,9 +68,9 @@ final class JornadaRepositorio
         $desde = (new DateTimeImmutable($destino['data_escala']))->modify('-56 days')->format('Y-m-d');
         $stmt = $this->db->prepare("SELECT e.id AS id_origem, j.natureza, j.revisao, j.estado, j.fuso, j.segmentos,
                 j.snapshot_alocacao, j.id_usuario, j.motivo, j.hash_requisicao, j.registrado_em
-            FROM jornada_viagem_revisoes_MBEscala j
-            JOIN escalas_MBEscala e ON e.id = j.id_escala
-            JOIN rotas_MBEscala r ON r.id = e.id_rota
+            FROM jornada_viagem_revisoes_mbescala j
+            JOIN escalas_mbescala e ON e.id = j.id_escala
+            JOIN rotas_mbescala r ON r.id = e.id_rota
             WHERE j.sigla_cd = ? AND r.sigla_cd = ? AND e.id_rota = ?
                 AND j.natureza = 'planejamento' AND e.data_escala >= ? AND e.data_escala < ?
                 AND MOD(DATEDIFF(?, e.data_escala), 7) = 0
@@ -87,7 +87,7 @@ final class JornadaRepositorio
      * Cadastros externos exigem reconfirmação operacional na nova ocorrência. */
     private function malhaHash(string $idRota): ?array
     {
-        $stmt = $this->db->prepare('SELECT * FROM rotas_MBEscala WHERE id = ? AND sigla_cd = ?');
+        $stmt = $this->db->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?');
         $stmt->execute([$idRota, $this->cd]);
         $rota = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$rota || $rota['situacao'] !== 'Ativa') return null;
@@ -324,7 +324,7 @@ final class JornadaRepositorio
                 $estado = 'aprovada';
             }
             [$fuso, $segmentos] = $dados;
-            $sql = 'INSERT INTO jornada_viagem_revisoes_MBEscala
+            $sql = 'INSERT INTO jornada_viagem_revisoes_mbescala
                 (id_escala, sigla_cd, natureza, revisao, estado, fuso, segmentos, snapshot_alocacao, id_usuario, motivo, hash_requisicao, registrado_em)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())';
             $stmt = $this->db->prepare($sql);
@@ -346,7 +346,7 @@ final class JornadaRepositorio
         $inicioUtc = (new DateTimeImmutable($inicio))->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
         try {
             $stmt = $this->db->prepare('SELECT id, versao, hash_snapshot, snapshot, publicado_em
-                FROM escala_publicacoes_MBEscala WHERE sigla_cd = ? AND data_escala = ? AND publicado_em < ?
+                FROM escala_publicacoes_mbescala WHERE sigla_cd = ? AND data_escala = ? AND publicado_em < ?
                 ORDER BY versao DESC LIMIT 1');
             $stmt->execute([$this->cd, $escala['data_escala'], $inicioUtc]);
             $linha = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -369,7 +369,7 @@ final class JornadaRepositorio
         $sql = 'SELECT e.id, e.id_rota, e.data_escala, e.id_motorista, e.id_veiculo, e.id_ajudante,
                     e.hora_saida_manual, e.duracao_manual, e.atraso_minutos, e.status_escala,
                     e.hora_saida_snapshot, e.duracao_snapshot_hs, e.snapshot_origem
-                FROM escalas_MBEscala e JOIN rotas_MBEscala r ON r.id = e.id_rota
+                FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota
                 WHERE e.id = ? AND r.sigla_cd = ?' . ($lock ? ' FOR UPDATE' : '');
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$id, $this->cd]);
@@ -386,7 +386,7 @@ final class JornadaRepositorio
     {
         $sql = 'SELECT natureza, revisao, estado, fuso, segmentos, snapshot_alocacao,
                     id_usuario, motivo, hash_requisicao, registrado_em
-                FROM jornada_viagem_revisoes_MBEscala WHERE id_escala = ? AND sigla_cd = ? AND natureza = ?';
+                FROM jornada_viagem_revisoes_mbescala WHERE id_escala = ? AND sigla_cd = ? AND natureza = ?';
         $args = [$id, $this->cd, $natureza];
         if ($revisao !== null) {
             $sql .= ' AND revisao = ?';
