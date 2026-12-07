@@ -150,6 +150,7 @@ function mbApiPermissions(): array
             'semanal_estado' => $write($escalaFrota, ['GET'], ['admin'], false, 'propor'),
             'semanal_previa' => $write($escalaFrota, ['POST'], ['admin'], false, 'propor'),
             'semanal_confirmar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
+            'semanal_automatico' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar') + ['acoes_obrigatorias'=>['propor','confirmar']],
             'desalocar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
             'registrar_uso' => $write($escalaFrota, ['POST'], ['admin'], false, 'editar'),
             'salvarParada' => $write($escalaFrota, ['POST'], ['admin'], false, 'editar'),
@@ -209,6 +210,8 @@ function mbApiAccessAllows(
 
     foreach ($menusConcedidos as $menu) {
         $acoesDoMenu = $acoesMapa[$menu] ?? [];
+        $obrigatorias = $rule['acoes_obrigatorias'] ?? [];
+        if (array_diff($obrigatorias,$acoesDoMenu) !== [] || array_diff($obrigatorias,$tetoPerfil) !== []) continue;
         if (array_intersect($acoesAceitasNoTeto, $acoesDoMenu) !== []) {
             return true;
         }

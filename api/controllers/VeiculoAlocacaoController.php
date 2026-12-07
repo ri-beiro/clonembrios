@@ -37,7 +37,7 @@ class VeiculoAlocacaoController
                 $this->responder(400, ['status'=>'erro', 'msg'=>'JSON inválido.']);
                 return;
             }
-            if (in_array($action,['alocar','desalocar','semanal_previa','semanal_confirmar'],true)) {
+            if (in_array($action,['alocar','desalocar','semanal_previa','semanal_confirmar','semanal_automatico'],true)) {
                 $campos = $data;
                 if ($action === 'alocar') unset($campos['data_escala']);
                 if (($campo = ProgramacaoViagem::campoReservado($campos)) !== null) {
@@ -48,6 +48,7 @@ class VeiculoAlocacaoController
             switch ($action) {
                 case 'semanal_previa':
                 case 'semanal_confirmar':
+                case 'semanal_automatico':
                     $this->semanal($action, $data);
                     return;
                 case 'alocar':
@@ -107,7 +108,10 @@ class VeiculoAlocacaoController
         $tic = microtime(true);
         error_log('[MBEscala/Frota] Inicio ' . $acao . ' CD=' . $this->sigla_cd . ' semana=' . $inicio . ' limite=' . $limite . ' cursor=' . (is_array($apos) && is_int($apos['id_escala'] ?? null) ? $apos['id_escala'] : 'inicio'));
         try {
-            $resultado = $acao === 'semanal_previa' ? $servico->prever($inicio, $segmentado, $apos, $limite) : $servico->confirmar(
+            if ($acao === 'semanal_automatico') {
+                if (!$segmentado) throw new InvalidArgumentException('O processamento automático exige lotes.');
+                $resultado = $servico->automatico($inicio,$dados['pedido'] ?? null,(int)($_SESSION['user_id'] ?? 0),$apos,$limite);
+            } else $resultado = $acao === 'semanal_previa' ? $servico->prever($inicio, $segmentado, $apos, $limite) : $servico->confirmar(
                 $inicio, $dados['token'] ?? null, $dados['motivo'] ?? null, (int)($_SESSION['user_id'] ?? 0),
                 $segmentado, $apos, $limite
             );

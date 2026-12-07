@@ -571,6 +571,12 @@ window.fetch = function(resource, config = {}) {
                     <button class="btn btn-secondary admin-only" data-action="upload-btn" onclick="document.getElementById('upload-rotas').click()" style="background:var(--status-green);border-color:var(--status-green);color:white">
                         <i class="fa-solid fa-file-excel"></i> Subir Cadastro
                     </button>
+                    <?php if (getSigla() === 'CDFT'): ?>
+                    <input type="file" id="upload-malha-v985" style="display:none" accept=".xlsx,.xlsb" onchange="app.handleNovaMalhaV985(event)">
+                    <button class="btn btn-secondary admin-only" data-action="preview-malha-v985" onclick="document.getElementById('upload-malha-v985').click()">
+                        <i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Prévia nova malha
+                    </button>
+                    <?php endif; ?>
                     <button class="btn btn-primary admin-only" onclick="app.abrirModalRota()">
                         <i class="fa-solid fa-plus"></i> Nova Rota
                     </button>
@@ -885,7 +891,7 @@ window.fetch = function(resource, config = {}) {
                     <button type="button" id="frota-semanal-refazer" class="btn btn-secondary" hidden>Retomar processamento</button>
                 </div>
             </dialog>
-            <script src="js/frota-semanal.js?v=98.4-auto" defer></script>
+            <script src="js/frota-semanal.js?v=98.6-auto" defer></script>
             <?php endif; ?>
 
             <div class="frota-filtros" id="frota-pendencias-pag" hidden>
@@ -2269,7 +2275,22 @@ window.fetch = function(resource, config = {}) {
     <form method="dialog" style="margin-top:16px;text-align:right"><button id="auto-preencher-cascata" type="button" class="btn btn-secondary" hidden disabled>Tentar realocação</button> <button id="auto-preencher-fechar" class="btn btn-primary" type="submit" disabled>Fechar</button></form>
 </dialog>
 <?php endif; ?>
-<script src="js/app.js?v=98.2-frota"></script>
+<?php if (in_array('view-rotas', $rotasPermitidas, true)): ?>
+<dialog id="modal-malha-v985" class="mb-publicacoes" aria-labelledby="malha-v985-titulo" style="width:min(1380px,calc(100vw - 24px));max-height:90vh;margin:auto;overflow:auto">
+    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.5</h3><p>Diagnóstico somente leitura · nenhuma alteração na programação ou no offload.</p></div></header>
+    <p data-malha-status role="status" aria-live="polite"></p>
+    <p data-malha-resumo style="margin:14px 0;font-weight:600"></p>
+    <p style="color:var(--text-muted)">CXS simuladas pela coluna AG, arredondadas ao inteiro mais próximo (original no relatório). Dias da primeira e última chegada não definem automaticamente a recorrência. Valores propostos não autorizam a alocação.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center">
+        <label for="malha-v985-busca">Buscar</label><input id="malha-v985-busca" data-malha-busca class="input-modern" type="search" placeholder="Rota ou motivo">
+        <label for="malha-v985-filtro">Filtrar</label><select id="malha-v985-filtro" data-malha-filtro class="input-modern"><option value="todas">Todas</option><option value="pendencias">Com pendências</option><option value="ausentes">Ausentes da planilha</option></select>
+    </div>
+    <div class="table-container" style="max-height:52vh;overflow:auto"><table class="modern-table"><thead><tr><th>Rota</th><th>Situação da análise</th><th>Categoria</th><th>Dia atual</th><th>Chegada: primeiro → último dia</th><th>Min. atuais</th><th>Min. simulados</th><th>Vínculos de escala</th><th>Revisão</th></tr></thead><tbody></tbody></table></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button type="button" class="btn btn-secondary" data-malha-download disabled>Baixar diagnóstico JSON</button><form method="dialog"><button class="btn btn-primary" type="submit">Fechar</button></form></div>
+</dialog>
+<?php endif; ?>
+<script src="js/malha-v985.js?v=98.5"></script>
+<script src="js/app.js?v=98.5-malha"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=13"></script>
 <?php endif; ?>

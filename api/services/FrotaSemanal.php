@@ -84,22 +84,67 @@ final class FrotaSemanal
             if (!$plano['propostas']) {
                 throw new DomainException('A prévia não contém alocações que possam ser confirmadas.');
             }
-            foreach ($plano['propostas'] as $proposta) {
-                $r = $this->engine->alocarVeiculoSeparado(
-                    $proposta['id_escala'], $proposta['id_veiculo'], $proposta['data_escala']
-                );
-                if ($r['status'] !== 'sucesso') {
-                    throw new DomainException('O lote foi revertido. ' . $r['msg']);
-                }
-            }
-            $this->db->prepare('INSERT INTO frota_semanal_lotes_mbescala
-                (sigla_cd,inicio,token,id_usuario,motivo,alocacoes,confirmado_em)
-                VALUES (?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([
-                    $this->cd, $inicio, $token, $ator, $motivo,
-                    json_encode($plano['propostas'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-                ]);
+            $this->gravarPlano($inicio, $token, $motivo, $ator, $plano);
             return $this->resultado($plano['propostas'], false);
         });
+    }
+
+    /** Ação explícita de escrita: um cálculo e uma gravação sob a mesma trava/transação. */
+    public function automatico(string $inicio, mixed $pedido, int $ator, mixed $apos, mixed $limite): array
+    {
+        $limite = self::validarLimite(true, $limite);
+        if ($limite > 20 || $ator <= 0 || !is_string($pedido) || !preg_match('/^[a-f0-9]{32}$/D', $pedido)) {
+            throw new InvalidArgumentException('Pedido automático de frota inválido.');
+        }
+        $fim = $this->fimSemana($inicio);
+        $cursor = $this->validarCursor($apos, true, $inicio, $fim);
+        // Namespace separado dos tokens de prévia. Um pedido de escrita já gravado
+        // jamais inicia outro lote; a interface reconcilia pelo estado real da semana.
+        $token = hash('sha256', 'frota-auto-v986:' . $ator . ':' . $pedido);
+        $motivo = 'Auto Preencher Frota — processamento semanal iniciado pelo usuário.';
+        return $this->transacao(function () use ($inicio,$fim,$cursor,$limite,$ator,$token,$motivo,$pedido): array {
+            $stmt = $this->db->prepare('SELECT 1 FROM frota_semanal_lotes_mbescala WHERE sigla_cd=? AND inicio=? AND token=? FOR UPDATE');
+            $stmt->execute([$this->cd,$inicio,$token]);
+            if ($stmt->fetchColumn() !== false) throw new DomainException('Pedido automático já gravado. Confira a semana antes de retomar.');
+            $tic = microtime(true);
+            $gravacao = 0.0;
+            // A próxima viagem já enxerga a ocupação e a jornada decorrentes
+            // da anterior. A transação só confirma após o recibo do lote.
+            $plano = $this->calcular($inicio,$fim,true,$cursor,$limite,true,
+                function (array $proposta) use (&$gravacao): void {
+                    $t = microtime(true);
+                    $this->gravarProposta($proposta);
+                    $gravacao += microtime(true)-$t;
+                });
+            $analise = max(0,(int)round((microtime(true)-$tic-$gravacao)*1000));
+            $tic = microtime(true);
+            if ($plano['propostas']) $this->registrarRecibo($inicio,$token,$motivo,$ator,$plano['propostas']);
+            $gravacao = (int)round(($gravacao+microtime(true)-$tic)*1000);
+            return $plano + ['pedido'=>$pedido,'recibo'=>$this->resultado($plano['propostas'],false),
+                'metricas'=>['analise_ms'=>$analise,'gravacao_ms'=>$gravacao]];
+        });
+    }
+
+    private function gravarPlano(string $inicio, string $token, string $motivo, int $ator, array $plano): void
+    {
+        foreach ($plano['propostas'] as $proposta) $this->gravarProposta($proposta);
+        $this->registrarRecibo($inicio,$token,$motivo,$ator,$plano['propostas']);
+    }
+
+    private function gravarProposta(array $proposta): void
+    {
+        $r = $this->engine->alocarVeiculoSeparado($proposta['id_escala'],$proposta['id_veiculo'],$proposta['data_escala']);
+        if ($r['status'] !== 'sucesso') throw new DomainException('O lote foi revertido. ' . $r['msg']);
+    }
+
+    private function registrarRecibo(string $inicio, string $token, string $motivo, int $ator, array $propostas): void
+    {
+        $this->db->prepare('INSERT INTO frota_semanal_lotes_mbescala
+            (sigla_cd,inicio,token,id_usuario,motivo,alocacoes,confirmado_em)
+            VALUES (?,?,?,?,?,?,UTC_TIMESTAMP())')->execute([
+                $this->cd, $inicio, $token, $ator, $motivo,
+                json_encode($propostas, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]);
     }
 
     private function transacao(callable $operacao): array
@@ -139,7 +184,7 @@ final class FrotaSemanal
         return ['data'=>$apos['data'], 'ordem_hora'=>$apos['ordem_hora'], 'id_escala'=>$apos['id_escala']];
     }
 
-    private function calcular(string $inicio, string $fim, bool $segmentado, ?array $cursor, int $limite): array
+    private function calcular(string $inicio, string $fim, bool $segmentado, ?array $cursor, int $limite, bool $otimizar = false, ?callable $gravar = null): array
     {
         $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
         // TIME do MySQL admite horários que não representam hora civil. Mesmo
@@ -170,14 +215,20 @@ final class FrotaSemanal
             $ultima = $escalas[count($escalas) - 1];
             $proximo = ['data'=>$ultima['data_escala'], 'ordem_hora'=>(int)$ultima['ordem_hora'], 'id_escala'=>(int)$ultima['id']];
         }
+        if ($segmentado) {
+            $anteriores = $cursor === null ? 0 : $this->contar($pendentesSql . " AND $chave <= (?,?,?)",
+                [...$parametros, ...array_values($cursor)]);
+            $semVeiculo = $this->contar($pendentesSql, $parametros);
+        }
         $propostas = $pendencias = $ocupacoes = [];
         $agora = new DateTimeImmutable();
         foreach ($escalas as $escala) {
             $viagem = ['id_escala'=>(int)$escala['id'], 'id_rota'=>$escala['id_rota'], 'data_escala'=>$escala['data_escala']];
             $bloqueio = $this->bloqueio($escala, $agora);
             if ($bloqueio === null) {
-                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora);
+                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora, $otimizar ? $escala : null);
                 if ($proposta) {
+                    if ($gravar !== null) $gravar($proposta);
                     $propostas[] = $proposta;
                     $ocupacoes[$proposta['id_veiculo']][] = $proposta;
                     continue;
@@ -191,9 +242,6 @@ final class FrotaSemanal
         ];
         $baseToken = [$resultado, $escalas];
         if ($segmentado) {
-            $anteriores = $cursor === null ? 0 : $this->contar($pendentesSql . " AND $chave <= (?,?,?)",
-                [...$parametros, ...array_values($cursor)]);
-            $semVeiculo = $this->contar($pendentesSql, $parametros);
             $resultado['segmento'] = [
                 'apos'=>$cursor, 'proximo'=>$proximo, 'limite'=>$limite, 'analisadas'=>count($escalas),
                 'sem_veiculo'=>$semVeiculo, 'anteriores'=>$anteriores,
@@ -250,9 +298,9 @@ final class FrotaSemanal
             'codigo'=>JornadaPernoite::REPOUSO_NAO_COMPROVADO];
     }
 
-    private function propor(array $viagem, array $ocupacoes, DateTimeImmutable $agora): array
+    private function propor(array $viagem, array $ocupacoes, DateTimeImmutable $agora, ?array $escala = null): array
     {
-        $catalogo = $this->frota->candidatos($viagem['id_escala']);
+        $catalogo = $this->frota->candidatos($viagem['id_escala'], $escala !== null);
         if ($catalogo === null) {
             return [null, ['categoria'=>'SEM_DADOS', 'motivo'=>'Os vínculos da viagem não puderam ser verificados neste CD.']];
         }
@@ -264,10 +312,19 @@ final class FrotaSemanal
             ? ['categoria'=>'INDISPONIVEL', 'codigo'=>'FROTA_SEM_DISPONIVEIS', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
             : ['categoria'=>'INVIAVEL', 'codigo'=>'SEM_VINCULO_FROTA', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
         $motivos = [];
+        // Pré-filtro exclusivamente negativo: a placa escolhida continua passando
+        // pelo motor completo, inclusive na gravação. Nunca autoriza uma placa.
+        $ocupados = $escala === null ? [] : $this->frota->ocupadosCandidatos($escala,$candidatos,$ocupacoes);
         // Cache exclusivo desta viagem e desta prévia sem gravações.
         $cacheRecursos = [];
         foreach ($candidatos as $candidato) {
             $id = (int)$candidato['id'];
+            if (isset($ocupados[$id])) {
+                $motivo = $ocupados[$id];
+                $bloqueio = ['categoria'=>'INDISPONIVEL','motivo'=>$motivo];
+                $motivos[$motivo] = ($motivos[$motivo] ?? 0) + 1;
+                continue;
+            }
             try {
                 $janela = $this->engine->avaliarAlocacaoVeiculo($viagem['id_escala'], $id, $viagem['data_escala'], $cacheRecursos)['janela'];
             } catch (RepousoNaoComprovado) {

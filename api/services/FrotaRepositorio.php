@@ -247,7 +247,7 @@ final class FrotaRepositorio
             $posterior === null ? null : json_encode($posterior, JSON_THROW_ON_ERROR), $motivo, date('Y-m-d H:i:s')]);
     }
 
-    public function candidatos(int $escala): ?array
+    public function candidatos(int $escala, bool $comTempos = false): ?array
     {
         $sql = "SELECT e.id, e.data_escala, e.id_rota, e.status_escala, e.id_veiculo AS id_veiculo_db,
                 atual.placa AS veiculo_placa, m.nome AS motorista_nome,
@@ -268,7 +268,8 @@ final class FrotaRepositorio
         $dados = array_intersect_key($dados, array_flip(['id','data_escala','id_rota','status_escala','id_veiculo_db','veiculo_placa','motorista_nome']));
         $resultado = ['escala'=>$dados, 'compatibilidade_fisica'=>self::COMPATIBILIDADE_FISICA];
         if ($codigo !== null) return $resultado + ['veiculos'=>[], 'codigo'=>$codigo, 'msg'=>JornadaPernoite::MENSAGEM_REPOUSO];
-        $stmt = $this->db->prepare("SELECT v.id, v.placa, t.descricao AS tipo_descricao, vr.prioridade, v.status
+        $stmt = $this->db->prepare("SELECT v.id, v.placa, t.descricao AS tipo_descricao, vr.prioridade, v.status,
+                t.tempo_carregamento_minutos, t.tempo_setup_minutos
             FROM veiculo_rotas_mbescala vr
             JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=?
             JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
@@ -279,12 +280,63 @@ final class FrotaRepositorio
         foreach ($habilitados as $veiculo) {
             if ($veiculo['status'] === 'Disponivel') {
                 unset($veiculo['status']);
+                if (!$comTempos) unset($veiculo['tempo_carregamento_minutos'],$veiculo['tempo_setup_minutos']);
                 $disponiveis[] = $veiculo;
             }
         }
         $diagnostico = !$habilitados ? ['codigo'=>'SEM_VINCULO_FROTA', 'msg'=>'Nenhum veículo habilitado para esta rota neste CD.']
             : (!$disponiveis ? ['codigo'=>'FROTA_SEM_DISPONIVEIS', 'msg'=>'Nenhum veículo habilitado disponível neste CD.'] : []);
         return $resultado + ['veiculos'=>$disponiveis, 'habilitados'=>count($habilitados)] + $diagnostico;
+    }
+
+    /** Exclui conflitos conhecidos em conjunto, usando a mesma janela do motor.
+     * Não é uma autorização: toda placa restante passa pela validação completa.
+     * Não limita por data civil, para abranger preparação, atrasos e virada de dia.
+     */
+    public function ocupadosCandidatos(array $escala, array $candidatos, array $reservas): array
+    {
+        if (!$this->db->inTransaction()) throw new LogicException('Pré-filtro exige transação ativa.');
+        $grupos = $ocupados = [];
+        foreach ($candidatos as $c) {
+            if (!isset($c['tempo_carregamento_minutos'],$c['tempo_setup_minutos'])) continue;
+            $id = (int)$c['id'];
+            try {
+                $janela = OcupacaoVeiculo::intervalo($escala['data_escala'], $escala['hora'], (float)$escala['duracao'],
+                    (int)$escala['atraso_minutos'], (int)$c['tempo_carregamento_minutos'], (int)$c['tempo_setup_minutos']);
+            } catch (InvalidArgumentException) { continue; } // motor dará a rejeição oficial
+            $a = $janela['inicio']->format('Y-m-d H:i:s');
+            $b = $janela['fim']->format('Y-m-d H:i:s');
+            foreach ($reservas[$id] ?? [] as $p) {
+                if ($a < $p['fim_ocupacao'] && $b > $p['inicio_ocupacao']) {
+                    $ocupados[$id] = 'Veículo reservado para outra proposta no mesmo intervalo.';
+                    continue 2;
+                }
+            }
+            $chave = $a . '|' . $b;
+            $grupos[$chave]['a'] = $a; $grupos[$chave]['b'] = $b; $grupos[$chave]['ids'][] = $id;
+        }
+        foreach ($grupos as $g) {
+            // Um ou dois candidatos custam menos se avaliados diretamente.
+            if (count($g['ids']) < 3) continue;
+            $ids = $g['ids']; $in = self::marcadores($ids);
+            $stmt = $this->db->prepare("SELECT p.id_veiculo FROM veiculos_paradas_mbescala p
+                JOIN veiculos_mbescala v ON v.id=p.id_veiculo AND v.sigla_cd=?
+                WHERE p.id_veiculo IN ($in) AND p.data_inicio < ? AND p.data_fim > ? FOR UPDATE");
+            $stmt->execute([$this->cd,...$ids,$g['b'],$g['a']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $ocupados[(int)$id] = 'Veículo com parada no intervalo.';
+            $inicioSql = OcupacaoVeiculo::inicioSql();
+            $fimSql = OcupacaoVeiculo::fimSql($this->db);
+            $stmt = $this->db->prepare("SELECT e.id_veiculo FROM escalas_mbescala e
+                LEFT JOIN rotas_mbescala r ON e.id_rota=r.id
+                JOIN veiculos_mbescala v ON e.id_veiculo=v.id AND v.sigla_cd=?
+                JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo=t.id AND t.sigla_cd=v.sigla_cd
+                LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
+                WHERE e.id_veiculo IN ($in) AND e.id<>? AND e.status_escala<>'Cancelada'
+                  AND $inicioSql < ? AND $fimSql > ? FOR UPDATE");
+            $stmt->execute([$this->cd,...$ids,(int)$escala['id'],$g['b'],$g['a']]);
+            foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $ocupados[(int)$id] = 'Veículo com conflito de ocupação no intervalo.';
+        }
+        return $ocupados;
     }
 
     public function trilhaEscala(int $idEscala, int $idVeiculo): ?array
