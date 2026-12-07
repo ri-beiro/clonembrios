@@ -12,25 +12,17 @@
     const fechar = obter('fechar');
     const resultado = obter('resultado');
     const mensagem = obter('status');
-    const formulario = obter('form');
-    const motivo = obter('motivo');
-    const confirmar = obter('confirmar');
     const navegacao = obter('paginacao');
     const progresso = obter('progresso');
-    const avancar = obter('proximo');
-    const reiniciar = obter('reiniciar');
     const refazer = obter('refazer');
 
     let contexto = null;
-    let previa = null;
     let ocupada = false;
-    let cursorAtual = null;
-    let proximo = null;
-    let reabrirLote = false;
+    let podeRetomar = false;
     const LIMITE_INICIAL = 5;
     const barra = obter('barra');
-    const continuar = obter('continuar');
-    let estado = null, tentativa = 0, confirmacaoIncerta = false, gravou = false;
+    let estado = null, tentativa = 0, gravou = false;
+    const MOTIVO_AUTOMATICO = "Auto Preencher Frota — processamento semanal iniciado pelo usuário.";
     const analisadas = new Map();
     const historico = obter('lotes');
     const dias = obter('dias');
@@ -44,7 +36,7 @@
         return li;
     }
     function zerarConsulta() {
-        estado = null; tentativa = 0; confirmacaoIncerta = false; gravou = false;
+        estado = null; tentativa = 0; gravou = false; podeRetomar = false;
         analisadas.clear(); historico.replaceChildren(); dias.replaceChildren(); acumuladas.replaceChildren();
         barra.max = 1; barra.value = 0; obter('total').textContent = '';
     }
@@ -57,14 +49,15 @@
         const registros = [...analisadas.values()];
         const confirmadas = registros.filter(p => p.situacao === 'Confirmada').length;
         const propostas = registros.filter(p => p.situacao === 'Proposta').length;
-        const pendentes = registros.filter(p => ['Pendente','Não confirmada'].includes(p.situacao));
+        const pendentes = registros.filter(p => p.situacao === 'Pendente');
+        const incertas = registros.filter(p => p.situacao === 'Incerta').length;
         const total = estado?.sem_veiculo;
         barra.max = Math.max(1, total ?? registros.length);
         barra.value = Math.min(barra.max, registros.length);
-        obter('total').textContent = `${registros.length}/${total ?? 'total a conferir'} viagens analisadas nesta consulta · ${confirmadas} confirmadas · ${propostas} propostas ainda não confirmadas · ${pendentes.length} pendentes ou não confirmadas. ${estado ? `${estado.alocadas} já alocadas no início.` : ''}`;
+        obter('total').textContent = `${registros.length}/${total ?? 'total a conferir'} viagens analisadas nesta consulta · ${confirmadas} confirmadas · ${propostas} em validação · ${pendentes.length} pendentes · ${incertas} com gravação a conferir. ${estado ? `${estado.alocadas} já alocadas no início.` : ''}`;
         acumuladas.replaceChildren(...pendentes.map(p => {
             const li = document.createElement('li');
-            li.textContent = `${app._formatDateBr(p.data_escala)} · ${viagem(p)} · ${p.motivo || 'Proposta não confirmada pelo usuário.'}`;
+            li.textContent = `${app._formatDateBr(p.data_escala)} · ${viagem(p)} · ${p.motivo || 'Motivo não informado.'}`;
             return li;
         }));
         if (!estado) return;
@@ -81,40 +74,28 @@
     function falhaTempo(erro) {
         return [502,503,504].includes(erro.httpStatus) || ['TimeoutError','AbortError','TypeError'].includes(erro.name);
     }
-    function contextoValido(pedido) { return contexto === pedido && painel.open; }
+    function contextoValido(pedido) {
+        return contexto === pedido && painel.open && app.session?.sigla_cd === pedido.cd
+            && app.session?.perfil_acesso === 'admin'
+            && (!window.APP_SESSION || window.APP_SESSION.sigla_cd === pedido.cd);
+    }
     async function lerEstado(pedido) {
         const dados = await app._fetchJson(`${app.API_URL}/veiculo_alocacao/semanal_estado?inicio=${encodeURIComponent(pedido.inicio)}`, {cache:'no-store', signal:AbortSignal.timeout(15000)});
-        if (dados.sigla_cd !== pedido.cd || dados.inicio !== pedido.inicio || dados.fim !== pedido.fim || !Array.isArray(dados.dias) || !Number.isInteger(dados.sem_veiculo) || !Number.isInteger(dados.alocadas)) throw new Error('Não foi possível conferir a semana.');
+        if (dados.status !== 'sucesso' || dados.sigla_cd !== pedido.cd || dados.inicio !== pedido.inicio || dados.fim !== pedido.fim || !Array.isArray(dados.dias) || !Number.isInteger(dados.sem_veiculo) || !Number.isInteger(dados.alocadas)) throw new Error('Não foi possível conferir a semana.');
         return dados;
     }
     let limiteLote = LIMITE_INICIAL;
 
-    function motivoValido() {
-        const tamanho = [...motivo.value.trim()].length;
-        return tamanho >= 8 && tamanho <= 200;
-    }
-
     function atualizarControles() {
         prever.disabled = !contexto || ocupada;
         fechar.disabled = ocupada;
-        confirmar.disabled = ocupada || !previa?.propostas.length || !motivoValido();
-        motivo.disabled = ocupada || confirmacaoIncerta;
         resultado.setAttribute('aria-busy', String(ocupada));
-        avancar.hidden = !proximo;
-        avancar.disabled = ocupada || confirmacaoIncerta;
-        avancar.textContent = previa?.propostas.length ? 'Avançar sem confirmar este lote' : 'Abrir próximo lote';
-        reiniciar.hidden = !cursorAtual;
-        reiniciar.disabled = ocupada || confirmacaoIncerta;
-        refazer.hidden = !reabrirLote;
-        refazer.disabled = ocupada || confirmacaoIncerta;
-        navegacao.hidden = !cursorAtual && !proximo && !reabrirLote;
+        refazer.hidden = !podeRetomar;
+        refazer.disabled = ocupada;
+        navegacao.hidden = !podeRetomar;
     }
 
-    function limparPrevia() {
-        previa = null;
-        formulario.reset();
-        confirmar.textContent = 'Confirmar atribuições';
-        formulario.hidden = true;
+    function limparResultado() {
         resultado.hidden = true;
         obter('propostas').replaceChildren();
         obter('pendencias').replaceChildren();
@@ -127,11 +108,8 @@
     }
 
     function fecharPainel() {
-        limparPrevia();
+        limparResultado();
         zerarConsulta();
-        cursorAtual = null;
-        proximo = null;
-        reabrirLote = false;
         progresso.textContent = '';
         mensagem.textContent = '';
         aplicarVisibilidade(false);
@@ -171,16 +149,15 @@
         obter('detalhes').hidden = pendencias.length === 0;
         const resumo = dados.resumo;
         obter('resumo').textContent = [
-            `Processadas neste lote (${resumo.processadas}) · Propostas (${resumo.propostas}) · Pendentes (${resumo.pendentes}):`,
+            `Processadas neste lote (${resumo.processadas}) · Elegíveis (${resumo.propostas}) · Pendentes (${resumo.pendentes}):`,
             `inviáveis (${resumo.inviaveis}), indisponíveis (${resumo.indisponiveis}),`,
             `sem dados operacionais (${resumo.sem_dados}), aguardando recurso (${resumo.aguardando_recurso}).`,
-            `Já alocadas na semana (${resumo.alocadas_na_semana}).`,
+            `Já alocadas antes deste lote (${resumo.alocadas_na_semana}).`,
             resumo.sem_vinculo_frota ? `Sem cadastro de compatibilidade (${resumo.sem_vinculo_frota}, incluídas nas inviáveis). Habilite as rotas no cadastro de veículos.` : '',
             'Compatibilidade física desconhecida. Faltam dados de capacidade, peso, volume, dimensões e acesso às lojas.',
         ].join(' ');
         const lote = dados.segmento;
         progresso.textContent = `Analisadas neste lote: ${lote.analisadas}. Sem veículo na semana: ${lote.sem_veiculo}. Antes deste lote: ${lote.anteriores}. Depois deste lote: ${lote.posteriores}.`;
-        formulario.hidden = propostas.length === 0;
         resultado.hidden = false;
     }
 
@@ -193,158 +170,143 @@
         });
     }
 
-    async function abrirLote(apos, novo = false) {
-        if (!contexto || ocupada || confirmacaoIncerta) return;
+    function validarPrevia(dados, pedido, apos) {
+        const seg = dados.segmento;
+        if (dados.status !== 'sucesso' || dados.sigla_cd !== pedido.cd || dados.inicio !== pedido.inicio || dados.fim !== pedido.fim
+            || !/^[a-f0-9]{64}$/.test(dados.token || '') || !Number.isInteger(seg?.analisadas)
+            || seg.limite !== limiteLote || JSON.stringify(seg.apos) !== JSON.stringify(apos)
+            || !Array.isArray(dados.propostas) || !Array.isArray(dados.pendencias)
+            || dados.compatibilidade_fisica !== 'UNKNOWN' || dados.resumo?.processadas !== seg.analisadas
+            || seg.analisadas !== dados.propostas.length + dados.pendencias.length || seg.analisadas > limiteLote
+            || (seg.proximo && (seg.analisadas === 0 || JSON.stringify(seg.proximo) === JSON.stringify(apos)))) {
+            throw new Error('Não foi possível conferir a prévia do lote.');
+        }
+        const ids = [...dados.propostas, ...dados.pendencias].map(p => p.id_escala);
+        if (ids.some(id => !Number.isInteger(id) || id <= 0 || analisadas.has(id)) || new Set(ids).size !== ids.length) {
+            throw new Error('A programação mudou durante a consulta.');
+        }
+    }
+
+    function validarRecibo(dados, lote) {
+        if (dados.status !== 'sucesso' || dados.compatibilidade_fisica !== 'UNKNOWN'
+            || !Number.isInteger(dados.alocadas) || typeof dados.idempotente !== 'boolean'
+            || dados.alocadas !== lote.propostas.length || !Array.isArray(dados.alocacoes)
+            || dados.alocacoes.length !== lote.propostas.length) throw new Error('Gravação não comprovada.');
+        const chave = p => JSON.stringify([p.id_escala, p.id_veiculo, p.data_escala, p.placa, p.inicio_ocupacao, p.fim_ocupacao]);
+        if (dados.alocacoes.map(chave).sort().join('|') !== lote.propostas.map(chave).sort().join('|')) {
+            throw new Error('Recibo divergente das atribuições do lote.');
+        }
+    }
+
+    async function executar() {
+        if (!contexto || ocupada) return;
         const pedido = contexto;
-        if (novo) { const atualizar = gravou; zerarConsulta(); gravou = atualizar; limiteLote = LIMITE_INICIAL; }
-        const precisaConferir = !estado || reabrirLote;
-        limparPrevia();
-        cursorAtual = apos;
-        proximo = null;
-        reabrirLote = false;
-        progresso.textContent = '';
+        const atualizar = gravou;
+        zerarConsulta(); gravou = atualizar;
+        limiteLote = LIMITE_INICIAL;
+        limparResultado(); progresso.textContent = '';
         aplicarVisibilidade(true);
-        mensagem.textContent = `Preparando lote ${tentativa+1} (até ${limiteLote} viagens)…`;
-        const inicioTempo = Date.now();
-        let registro = null;
-        let cronometro = null;
-        let continuarApos = false;
         ocupada = true;
         atualizarControles();
+        let apos = null, cronometro = null, loteEmGravacao = null;
         try {
-            if (precisaConferir) {
-                const leitura = await lerEstado(pedido);
-                if (!contextoValido(pedido)) return;
-                if (!estado) { estado = leitura; atualizarTotais(); }
-                if (leitura.planejamento_ativo !== false) {
-                    mensagem.textContent = 'Há processamento ativo ou a trava não pôde ser conferida. Nenhuma nova prévia foi enviada. Use Refazer prévia deste lote quando estiver livre.';
-                    reabrirLote = true;
-                    log('Prévia não enviada: trava de planejamento ocupada ou não confirmada.');
-                    return;
-                }
-            }
-            const numero = ++tentativa;
-            registro = log(`Lote ${numero} · até ${limiteLote} viagens · ${apos ? 'após '+app._formatDateBr(apos.data)+' / #'+apos.id_escala : 'início da semana'} · processando…`);
-            mensagem.textContent = `Lote ${numero} em processamento — até ${limiteLote} viagens. A prévia não grava atribuições.`;
-            cronometro = setInterval(() => { if (contextoValido(pedido)) mensagem.textContent = `Lote ${numero} em processamento · ${Math.floor((Date.now()-inicioTempo)/1000)}s · até ${limiteLote} viagens. A prévia não grava atribuições.`; }, 1000);
-            const dados = await enviar('semanal_previa', {inicio: pedido.inicio, segmentado: true, apos, limite: limiteLote});
+            if (!contextoValido(pedido)) throw new Error('CD ou perfil alterado.');
+            mensagem.textContent = 'Conferindo a semana e a trava de planejamento…';
+            estado = await lerEstado(pedido);
             if (!contextoValido(pedido)) return;
-            if (dados.sigla_cd !== pedido.cd || dados.inicio !== pedido.inicio || dados.fim !== pedido.fim
-                || typeof dados.token !== 'string' || !Number.isInteger(dados.segmento?.analisadas)
-                || dados.segmento.limite !== limiteLote
-                || !Array.isArray(dados.propostas) || !Array.isArray(dados.pendencias)
-                || dados.compatibilidade_fisica !== 'UNKNOWN' || !Number.isInteger(dados.resumo?.processadas)) {
-                throw new Error('Não foi possível conferir a prévia.');
+            atualizarTotais();
+            if (estado.planejamento_ativo !== false) throw new Error('Trava ocupada ou não conferida. Nenhum lote iniciado.');
+            // Uma passagem sequencial. Cada lote gravado fica visível ao cálculo seguinte.
+            // Limite adicional protege de um cursor defeituoso ou de malha em alteração contínua.
+            const maxTentativas = Math.max(3, estado.sem_veiculo * 3 + 3);
+            while (true) {
+                if (!contextoValido(pedido)) return;
+                if (tentativa >= maxTentativas) throw new Error('Limite de segurança atingido. Confira a semana e retome.');
+                const numero = ++tentativa;
+                const inicioTempo = Date.now();
+                let fase = 'Analisando';
+                const registro = log(`Lote ${numero} · até ${limiteLote} viagens · analisando…`);
+                const atualizarTempo = () => { if (contextoValido(pedido)) mensagem.textContent = `Lote ${numero} · ${fase} · até ${limiteLote} viagens · ${Math.floor((Date.now()-inicioTempo)/1000)}s`; };
+                atualizarTempo(); cronometro = setInterval(atualizarTempo, 1000);
+                let lote;
+                try {
+                    lote = await enviar('semanal_previa', {inicio: pedido.inicio, segmentado:true, apos, limite:limiteLote});
+                    if (!contextoValido(pedido)) return;
+                    validarPrevia(lote, pedido, apos);
+                } catch (erro) {
+                    registro.textContent += ` · análise interrompida (${erro.httpStatus || erro.name || 'erro'})`;
+                    if (!contextoValido(pedido)) return;
+                    // Prévia somente leitura: pode reduzir e tentar novamente se a trava estiver livre.
+                    if (falhaTempo(erro) && limiteLote > 1) {
+                        clearInterval(cronometro); cronometro = null;
+                        limiteLote = limiteLote > 3 ? 3 : 1;
+                        const leitura = await lerEstado(pedido);
+                        if (!contextoValido(pedido)) return;
+                        if (leitura.planejamento_ativo === false) { log(`Reduzindo a análise para ${limiteLote} viagem(ns).`); continue; }
+                        throw new Error('Servidor não respondeu a tempo e o processamento anterior pode estar ativo. Retome após liberar a trava.');
+                    }
+                    throw erro;
+                }
+                renderizar(lote); registrarLote(lote);
+                if (lote.propostas.length) {
+                    if (!contextoValido(pedido)) return;
+                    fase = 'Gravando atribuições'; atualizarTempo();
+                    loteEmGravacao = lote; gravou = true;
+                    const recibo = await enviar('semanal_confirmar', {inicio:pedido.inicio, token:lote.token,
+                        motivo:MOTIVO_AUTOMATICO, segmentado:true, apos:lote.segmento.apos, limite:lote.segmento.limite});
+                    if (!contextoValido(pedido)) return;
+                    validarRecibo(recibo, lote);
+                    for (const p of lote.propostas) analisadas.get(p.id_escala).situacao = 'Confirmada';
+                    loteEmGravacao = null;
+                    atualizarTotais();
+                }
+                clearInterval(cronometro); cronometro = null;
+                registro.textContent = `Lote ${numero} · ${lote.segmento.analisadas} analisadas · ${lote.propostas.length} gravadas · ${lote.pendencias.length} pendências · ${((Date.now()-inicioTempo)/1000).toFixed(1)}s`;
+                if (!lote.segmento.proximo) break;
+                apos = lote.segmento.proximo;
             }
-            console.info('[MBEscala/Frota] Prévia', {semana:pedido.inicio,lote:numero,limite:limiteLote,servidor_ms:dados.duracao_ms,analisadas:dados.segmento.analisadas});
-            renderizar(dados);
-            registrarLote(dados);
-            registro.textContent = `Lote ${numero} · ${dados.segmento.analisadas} analisadas · ${dados.propostas.length} propostas · ${dados.pendencias.length} pendências · ${((Date.now()-inicioTempo)/1000).toFixed(1)}s`;
-            previa = dados;
-            proximo = dados.segmento.proximo;
-            mensagem.textContent = dados.propostas.length
-                ? 'Confira as atribuições e pendências antes de confirmar.'
-                : proximo ? 'Nenhuma atribuição neste lote. Avance para continuar a análise.' : 'Fim da consulta. Confira as pendências acumuladas.';
-            continuarApos = !dados.propostas.length && !!proximo;
+            mensagem.textContent = 'Conferindo o resultado gravado da semana…';
+            const final = await lerEstado(pedido);
+            if (!contextoValido(pedido)) return;
+            const confirmadas = [...analisadas.values()].filter(p => p.situacao === 'Confirmada').length;
+            const registrosPendentes = [...analisadas.values()].filter(p => p.situacao === 'Pendente');
+            const pendentes = registrosPendentes.length;
+            const categorias = ['INVIAVEL','INDISPONIVEL','SEM_DADOS','AGUARDANDO_RECURSO'].map((c,i) => `${['inviáveis','indisponíveis','sem dados operacionais','aguardando recurso'][i]}: ${registrosPendentes.filter(p => p.categoria === c).length}`).join(' · ');
+            obter('resumo').textContent = `Consulta final do banco: ${final.alocadas} viagens com veículo e ${final.sem_veiculo} sem veículo. ${confirmadas} novas atribuições comprovadas nesta execução. Pendências analisadas: ${categorias}. Compatibilidade física desconhecida; capacidade, peso, volume, dimensões e acesso às lojas não validados.`;
+            resultado.hidden = false;
+            obter('tabela').hidden = true;
+            obter('detalhes').hidden = true;
+            if (final.planejamento_ativo !== false || analisadas.size !== estado.sem_veiculo || final.sem_veiculo !== pendentes || final.alocadas !== estado.alocadas + confirmadas) {
+                mensagem.textContent = 'Passagem encerrada com divergência na contagem da semana. Confira a matriz antes de retomar.';
+                podeRetomar = true;
+            } else {
+                mensagem.textContent = `Processamento concluído: ${confirmadas} novas atribuições gravadas, ${pendentes} pendências. Confira o relatório acumulado.`;
+            }
         } catch (erro) {
             if (contextoValido(pedido)) {
-                if (registro) registro.textContent += ` · interrompido (${erro.httpStatus || erro.name || 'erro'}; ${((Date.now()-inicioTempo)/1000).toFixed(1)}s)`;
-                if (falhaTempo(erro)) {
-                    limiteLote = limiteLote > 3 ? 3 : 1;
-                    mensagem.textContent = `Servidor não respondeu a tempo. A prévia não grava atribuições. Aguarde a liberação do processamento anterior e use Refazer prévia deste lote (até ${limiteLote} viagem(ns)).`;
+                if (loteEmGravacao) {
+                    for (const p of loteEmGravacao.propostas) analisadas.get(p.id_escala).situacao = 'Incerta';
+                    atualizarTotais();
+                    log(`Lote ${tentativa}: gravação não comprovada (${erro.httpStatus || erro.name || 'erro'}). Nenhum reenvio automático.`);
+                    mensagem.textContent = 'Gravação deste lote não comprovada. As atribuições anteriores permanecem. Retome somente após conferir a matriz e a trava; a nova execução consulta o banco e preserva veículos já atribuídos.';
                 } else {
-                    mensagem.textContent = mensagemUsuario(erro.message);
+                    mensagem.textContent = `Processamento interrompido. ${mensagemUsuario(erro.message)} As atribuições já gravadas permanecem.`;
                 }
-                reabrirLote = true;
+                podeRetomar = true;
             }
         } finally {
             if (cronometro !== null) clearInterval(cronometro);
+            if (contexto === pedido && painel.open && !contextoValido(pedido)) {
+                mensagem.textContent = 'CD ou perfil alterado. Processamento interrompido; confira a matriz antes de iniciar outra execução.';
+            }
             ocupada = false;
             atualizarControles();
-            if (continuarApos && continuar.checked && contextoValido(pedido)) agendarProximo(pedido);
         }
     }
 
-    function agendarProximo(pedido) {
-        // Somente leitura; permite desmarcar a continuidade ou fechar antes do próximo lote.
-        const destino = proximo; const rodada = tentativa;
-        setTimeout(() => { if (continuar.checked && contextoValido(pedido) && !ocupada && proximo === destino && tentativa === rodada && proximo && !previa?.propostas.length && !confirmacaoIncerta) abrirLote(proximo); }, 400);
-    }
-
-    prever.addEventListener('click', () => abrirLote(null, true));
-    reiniciar.addEventListener('click', () => abrirLote(null, true));
-    refazer.addEventListener('click', () => abrirLote(cursorAtual));
-    avancar.addEventListener('click', () => {
-        if (!proximo || ocupada || confirmacaoIncerta) return;
-        if (previa) {
-            for (const p of previa.propostas) if (analisadas.has(p.id_escala)) analisadas.get(p.id_escala).situacao = 'Não confirmada';
-            atualizarTotais();
-        }
-        abrirLote(proximo);
-    });
-
-    formulario.addEventListener('submit', async (evento) => {
-        evento.preventDefault();
-        if (ocupada || !previa?.propostas.length || !motivoValido()) return;
-        const pedido = contexto;
-        const lote = previa;
-        let confirmado = false;
-        mensagem.textContent = 'Confirmando as atribuições…';
-        ocupada = true;
-        atualizarControles();
-        try {
-            if (confirmacaoIncerta) {
-                const leitura = await lerEstado(pedido);
-                if (!contextoValido(pedido)) return;
-                if (leitura.planejamento_ativo !== false) {
-                    mensagem.textContent = 'O processamento anterior ainda pode estar ativo. Nenhuma confirmação reenviada.';
-                    return;
-                }
-            }
-            const dados = await enviar('semanal_confirmar', {
-                inicio: pedido.inicio, token: lote.token, motivo: motivo.value.trim(), segmentado: true, apos: lote.segmento.apos, limite: lote.segmento.limite,
-            });
-            if (!contextoValido(pedido)) return;
-            if (!Number.isInteger(dados.alocadas) || typeof dados.idempotente !== 'boolean') {
-                throw new Error('Não foi possível confirmar a alteração.');
-            }
-            if (dados.alocadas !== lote.propostas.length) throw new Error('O total de atribuições precisa ser conferido.');
-            for (const p of lote.propostas) if (analisadas.has(p.id_escala)) analisadas.get(p.id_escala).situacao = 'Confirmada';
-            confirmacaoIncerta = false; gravou = true; confirmado = true;
-            atualizarTotais();
-            log(`Confirmação do lote ${tentativa}: ${dados.alocadas} atribuições${dados.idempotente ? ' (recibo anterior)' : ''}.`);
-            limparPrevia();
-            const atribuicoes = dados.alocadas === 1 ? 'atribuição confirmada' : 'atribuições confirmadas';
-            mensagem.textContent = `${dados.alocadas} ${atribuicoes}${dados.idempotente ? ' anteriormente' : ''} neste lote.`;
-            progresso.textContent = proximo ? 'Há viagens posteriores para analisar na semana.'
-                : 'Fim da consulta. Volte ao início para revisar pendências.';
-            // A matriz será recarregada ao fechar o pop-up, sem disputar recursos com cada lote.
-        } catch (erro) {
-            if (!contextoValido(pedido)) return;
-            if (erro.httpStatus === 409 && !confirmacaoIncerta) {
-                for (const p of lote.propostas) if (analisadas.has(p.id_escala)) analisadas.get(p.id_escala).situacao = 'Não confirmada';
-                atualizarTotais();
-                limparPrevia();
-                reabrirLote = true;
-                progresso.textContent = '';
-                proximo = null;
-                mensagem.textContent = `${mensagemUsuario(erro.message)} Gere uma nova prévia.`;
-            } else {
-                // Depois de um erro indeterminado, conservar token e motivo; nunca avançar nem reenviar sozinho.
-                confirmacaoIncerta = true;
-                gravou = true; // atualizar a matriz ao fechar, inclusive se a resposta se perdeu.
-                confirmar.textContent = 'Conferir/repetir confirmação deste lote';
-                mensagem.textContent = 'Confirmação não comprovada. Não avance. Você pode fechar e consultar a matriz ou repetir explicitamente a mesma confirmação (token e motivo preservados).';
-                log(`Confirmação do lote ${tentativa} não comprovada (${erro.httpStatus || erro.name || 'erro'}).`);
-            }
-        } finally {
-            ocupada = false;
-            atualizarControles();
-            if (confirmado && continuar.checked && contextoValido(pedido) && proximo) agendarProximo(pedido);
-        }
-    });
-
-    motivo.addEventListener('input', atualizarControles);
+    prever.addEventListener('click', executar);
+    // Retomada é uma nova passagem baseada no banco, nunca uma repetição cega de escrita.
+    refazer.addEventListener('click', executar);
     function fecharConsulta() {
         if (ocupada) return;
         const atualizar = gravou;

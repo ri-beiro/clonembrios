@@ -822,7 +822,7 @@ window.fetch = function(resource, config = {}) {
                 <?php if (getPerfil() === 'admin'): ?>
                 <div class="actions">
                     <button type="button" id="frota-semanal-prever" class="btn btn-primary" aria-controls="frota-semanal-painel" aria-expanded="false" disabled>
-                        Gerar prévia semanal
+                        Auto Preencher Frota
                     </button>
                 </div>
                 <?php endif; ?>
@@ -854,23 +854,23 @@ window.fetch = function(resource, config = {}) {
             <dialog id="frota-semanal-painel" class="mb-publicacoes" aria-labelledby="frota-semanal-titulo" style="width:min(1000px,calc(100vw - 24px));margin:auto;overflow-wrap:anywhere">
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
                     <h2 id="frota-semanal-titulo">Atribuição semanal de veículos</h2>
-                    <button type="button" id="frota-semanal-fechar" class="btn btn-secondary">Fechar prévia</button>
+                    <button type="button" id="frota-semanal-fechar" class="btn btn-secondary">Fechar</button>
                 </div>
                 <p id="frota-semanal-contexto"></p>
                 <p id="frota-semanal-status" role="status" aria-live="polite"></p>
                 <progress id="frota-semanal-barra" max="1" value="0" style="width:100%;height:14px;margin:12px 0;accent-color:#BEF91B"></progress>
                 <p id="frota-semanal-total" aria-live="polite"></p>
                 <div id="frota-semanal-dias" style="margin:12px 0"></div>
-                <label style="display:block;margin:8px 0"><input type="checkbox" id="frota-semanal-continuar" checked> Abrir automaticamente a próxima prévia após confirmar um lote ou quando não houver propostas (nunca confirma automaticamente).</label>
-                <details open><summary>Histórico dos lotes desta consulta</summary><ol id="frota-semanal-lotes" style="max-height:10rem;overflow:auto;padding-left:24px"></ol></details>
-                <details><summary>Pendências acumuladas na consulta</summary><ul id="frota-semanal-acumuladas" style="max-height:12rem;overflow:auto"></ul></details>
+                <p>Processamento automático por lotes. As atribuições válidas são gravadas a cada lote, sem confirmação individual.</p>
+                <details open><summary>Histórico dos lotes desta execução</summary><ol id="frota-semanal-lotes" style="max-height:10rem;overflow:auto;padding-left:24px"></ol></details>
+                <details><summary>Pendências acumuladas na execução</summary><ul id="frota-semanal-acumuladas" style="max-height:12rem;overflow:auto"></ul></details>
                 <div id="frota-semanal-resultado" hidden>
                     <p id="frota-semanal-resumo"></p>
                     <div class="table-responsive" id="frota-semanal-tabela" style="max-height: 18rem;overflow:auto" hidden>
-                        <table class="modern-table" aria-label="Viagens sem veículo com atribuição proposta">
+                        <table class="modern-table" aria-label="Atribuições do lote">
                             <thead><tr>
                                 <th scope="col">Rota e viagem</th><th scope="col">Data</th>
-                                <th scope="col">Veículo proposto</th><th scope="col">Início da ocupação</th><th scope="col">Fim da ocupação</th>
+                                <th scope="col">Veículo do lote</th><th scope="col">Início da ocupação</th><th scope="col">Fim da ocupação</th>
                             </tr></thead>
                             <tbody id="frota-semanal-propostas"></tbody>
                         </table>
@@ -879,22 +879,13 @@ window.fetch = function(resource, config = {}) {
                         <summary id="frota-semanal-titulo-pendencias">Viagens pendentes</summary>
                         <ul id="frota-semanal-pendencias" style="max-height:14rem;overflow:auto;overflow-wrap:anywhere"></ul>
                     </details>
-                    <form id="frota-semanal-form" hidden>
-                        <div class="form-group">
-                            <label for="frota-semanal-motivo">Motivo da confirmação</label>
-                            <input type="text" id="frota-semanal-motivo" class="input-modern" minlength="8" maxlength="200" required>
-                        </div>
-                        <button type="submit" id="frota-semanal-confirmar" class="btn btn-primary" disabled>Confirmar atribuições</button>
-                    </form>
                 </div>
                 <div id="frota-semanal-paginacao" hidden>
                     <p id="frota-semanal-progresso" aria-live="polite"></p>
-                    <button type="button" id="frota-semanal-reiniciar" class="btn btn-secondary" hidden>Voltar ao início da semana</button>
-                    <button type="button" id="frota-semanal-refazer" class="btn btn-secondary" hidden>Refazer prévia deste lote</button>
-                    <button type="button" id="frota-semanal-proximo" class="btn btn-secondary" hidden>Abrir próximo lote</button>
+                    <button type="button" id="frota-semanal-refazer" class="btn btn-secondary" hidden>Retomar processamento</button>
                 </div>
             </dialog>
-            <script src="js/frota-semanal.js?v=98.3-lotes" defer></script>
+            <script src="js/frota-semanal.js?v=98.4-auto" defer></script>
             <?php endif; ?>
 
             <div class="frota-filtros" id="frota-pendencias-pag" hidden>

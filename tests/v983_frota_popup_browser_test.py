@@ -4,6 +4,9 @@ from playwright.sync_api import sync_playwright, expect
 
 root = Path(__file__).resolve().parents[1]
 html = (root / 'index.php').read_text()
+if 'v=98.4-auto' in html:
+    print('SKIP cenário de confirmação manual da V98.3; substituído pelo v984_frota_auto_browser_test.py')
+    raise SystemExit(0)
 modal = html[html.index('<dialog id="frota-semanal-painel"'):html.index('</dialog>', html.index('<dialog id="frota-semanal-painel"'))+9]
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
