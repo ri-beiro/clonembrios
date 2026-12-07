@@ -63,7 +63,7 @@ lista de chaves do catálogo (`mbMenuCatalog()` em `auth/permissoes.php`), separ
 No teste está como:
 
 ```
-frota.escala,frota.historico,cadastros.veiculos,cadastros.tipos_modulares
+frota.escala,frota.historico,cadastros.veiculos,cadastros.tipos_modulares,cadastros.rotas
 ```
 
 Remova a variável (ou deixe vazia) para voltar a mostrar todos os menus.
