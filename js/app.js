@@ -726,6 +726,8 @@ const app = {
                 ? `<i class="fa-solid fa-spinner fa-spin"></i> ${text}`
                 : '<i class="fa-solid fa-file-excel"></i> Subir Cadastro';
         });
+        const previaMalha = document.querySelector('[data-action="preview-malha-v985"]');
+        if (previaMalha) previaMalha.disabled = isLoading;
     },
 
     // ─── DASHBOARD & SEMANA ────────────────────────────
@@ -4047,6 +4049,37 @@ const app = {
         return Number(normalizado);
     },
 
+    async handleNovaMalhaV985(event) {
+        const file = event.target.files[0];
+        event.target.value = '';
+        if (!file) return;
+        if (String(this.session.sigla_cd).toUpperCase() !== 'CDFT') {
+            this.showToast('A prévia V98.5 foi preparada para o CDFT.', 'error'); return;
+        }
+        if (!/\.(xlsx|xlsb)$/i.test(file.name) || file.size > 20 * 1024 * 1024) {
+            this.showToast('Use XLSX ou XLSB de até 20 MB.', 'error'); return;
+        }
+        this.setLoading(true, 'Lendo o Cadastro de Rotas...');
+        try {
+            const bytes = await file.arrayBuffer();
+            let wb;
+            try { wb = XLSX.read(new Uint8Array(bytes), {type:'array',cellDates:false}); }
+            catch (e) { throw new Error(/\.xlsb$/i.test(file.name)
+                ? 'A biblioteca instalada não lê este XLSB. Use a cópia XLSX de valores (sem recalcular ou mudar AG).'
+                : 'Não foi possível ler o XLSX.'); }
+            const name = wb.SheetNames.find(n => n.trim().toLowerCase() === 'cadastro de rotas');
+            if (!name || !wb.Sheets[name]) throw new Error('Aba Cadastro de rotas não encontrada.');
+            const sheet = wb.Sheets[name];
+            const limite = XLSX.utils.decode_range(sheet['!ref'] || 'A1:A1');
+            if (limite.e.r > 20000 || limite.e.c > 200) throw new Error('A aba ultrapassa os limites do diagnóstico (20.001 linhas e 201 colunas).');
+            const rows = XLSX.utils.sheet_to_json(sheet, {header:1,raw:true,defval:null,blankrows:true,range:0});
+            const parsed = MalhaV985.parse(rows, this.session.sigla_cd, !!wb.Workbook?.WBProps?.date1904);
+            this.setLoading(false);
+            await MalhaV985.mostrar(this, parsed);
+        } catch(e) { this.showToast(e.message || 'Não foi possível simular a nova malha.', 'error'); }
+        finally { this.setLoading(false); }
+    },
+
     async handleExcelUpload(event) {
         const file = event.target.files[0];
         if (!file) return;
@@ -4078,6 +4111,22 @@ const app = {
                     }
 
                     const worksheet = workbook.Sheets[sheetName];
+                    const cabNova = XLSX.utils.sheet_to_json(worksheet, {header:1, raw:true, defval:null, blankrows:true, range:'A1:BM8'});
+                    if (typeof MalhaV985 !== 'undefined' && MalhaV985.detectar(cabNova) >= 0) {
+                        const rawWorkbook = XLSX.read(data, {type:'array', cellDates:false});
+                        const limite = XLSX.utils.decode_range(rawWorkbook.Sheets[sheetName]['!ref'] || 'A1:A1');
+                        if (limite.e.r > 20000 || limite.e.c > 200) throw new Error('A aba ultrapassa os limites do diagnóstico (20.001 linhas e 201 colunas).');
+                        const rows = XLSX.utils.sheet_to_json(rawWorkbook.Sheets[sheetName], {header:1, raw:true, defval:null, blankrows:true, range:0});
+                        const parsed = MalhaV985.parse(rows, this.session.sigla_cd, !!rawWorkbook.Workbook?.WBProps?.date1904);
+                        this.setLoading(false);
+                        event.target.value = '';
+                        MalhaV985.mostrar(this, parsed).catch(err => this.showToast(err.message || 'Falha no diagnóstico.', 'error'));
+                        return;
+                    }
+                    if (cabNova.some(r => String(r[5] ?? '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase() === 'VEICULO'
+                        && String(r[47] ?? '').trim().toUpperCase() === 'UF')) {
+                        throw new Error('Layout novo não reconhecido integralmente. Use a opção Prévia nova malha; nenhuma rota enviada.');
+                    }
                     const json = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: false, dateNF: 'YYYY-MM-DD' });
 
                     const rotasMap = new Map();

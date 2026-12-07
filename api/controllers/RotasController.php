@@ -209,6 +209,72 @@ class RotasController {
         return $data;
     }
 
+    /** V98.5: diagnostico da nova estrutura, isolado da rotina de publicacao. */
+    private function diagnosticoMalhaV985(array $data): void {
+        if ($this->sigla_cd !== 'CDFT' || $this->perfil !== 'admin') {
+            http_response_code(403);
+            echo json_encode(['status'=>'erro','msg'=>'Diagnóstico V98.5 disponível apenas para administração do CDFT.']);
+            return;
+        }
+        require_once __DIR__ . '/../services/MalhaV985Service.php';
+        try {
+            $entrada = MalhaV985Service::preparar($data);
+            // Mesma estratégia de snapshot de leitura utilizada em PlanoVersoesRepositorio.
+            $this->conn->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $this->conn->beginTransaction();
+            $rotas = array_values(array_map(static fn($item) => $item['rota'], $entrada));
+            $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id');
+            $stmt->execute([$this->sigla_cd]);
+            $atuais = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+            $stmt = $this->conn->prepare("SELECT e.id_rota,
+                SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' THEN 1 ELSE 0 END) AS futuras,
+                SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' THEN 0 ELSE 1 END) AS historico,
+                SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' AND e.id_motorista IS NOT NULL THEN 1 ELSE 0 END) AS motoristas_futuros,
+                SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' AND e.id_veiculo IS NOT NULL THEN 1 ELSE 0 END) AS veiculos_futuros
+                FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
+                WHERE r.sigla_cd=? GROUP BY e.id_rota");
+            $stmt->execute([$this->sigla_cd]);
+            $vinculos = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id_rota');
+            $stmt = $this->conn->prepare("SELECT vr.id_rota, COUNT(DISTINCT v.id) AS total,
+                COUNT(DISTINCT CASE WHEN v.status='Disponivel' THEN v.id END) AS disponiveis
+                FROM veiculo_rotas_mbescala vr
+                JOIN rotas_mbescala r ON r.id=vr.id_rota AND r.sigla_cd=?
+                JOIN veiculos_mbescala v ON v.id=vr.id_veiculo AND v.sigla_cd=r.sigla_cd
+                JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+                GROUP BY vr.id_rota");
+            $stmt->execute([$this->sigla_cd]);
+            $frota = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id_rota');
+            // A origem permanece AG. Nenhum UPDATE, INSERT, DELETE, API externa ou alteracao de escala.
+            $cache = (new DeslocamentoLocalService($this->conn))->consultarRotas($this->sigla_cd, $rotas);
+            $cadastros = OffloadImportacaoService::carregarCadastro($this->conn, $this->sigla_cd, $rotas);
+            $resultado = MalhaV985Service::analisar($entrada, $atuais, $vinculos, $frota, $cache, $cadastros,
+                static fn($rota,$dados) => self::calcularPlanosImportacao([$rota],$dados)[$rota['id']]);
+            // Codigo global de rota: sinalizar colisao sem expor dados do outro CD.
+            $ids = array_keys($entrada);
+            $stmt = $this->conn->prepare('SELECT id FROM rotas_mbescala WHERE sigla_cd<>? AND id IN ('
+                . implode(',',array_fill(0,count($ids),'?')) . ')');
+            $stmt->execute(array_merge([$this->sigla_cd],$ids));
+            $outros = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN),true);
+            foreach ($resultado['itens'] as &$item) {
+                if (isset($outros[$item['id']])) {
+                    if (!$item['pendencias']) $resultado['resumo']['com_impedimentos']++;
+                    $item['pendencias'][] = 'Código já cadastrado em outro CD; não transferir nem sobrescrever.';
+                }
+            }
+            unset($item);
+            echo json_encode($resultado, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (InvalidArgumentException $e) {
+            http_response_code(422);
+            echo json_encode(['status'=>'erro','msg'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            error_log('[MBEscala/V985] diagnostico: '.get_class($e));
+            http_response_code(503);
+            echo json_encode(['status'=>'erro','msg'=>'Diagnóstico indisponível. Nenhuma alteração aplicada.']);
+        } finally {
+            if ($this->conn->inTransaction()) $this->conn->rollBack();
+        }
+    }
+
     public function processRequest($action) {
         $method = $_SERVER['REQUEST_METHOD'];
 
@@ -507,6 +573,10 @@ class RotasController {
                 // Aumenta somente o limite PHP da rotina, sem alterar servidor/deploy.
                 if (function_exists('set_time_limit')) @set_time_limit(180);
                 $data = json_decode(file_get_contents("php://input"), true);
+                if (is_array($data) && array_key_exists('diagnostico_malha_v985', $data)) {
+                    $this->diagnosticoMalhaV985($data);
+                    return;
+                }
                 if (!isset($data['rotas']) || !is_array($data['rotas']) || !array_is_list($data['rotas'])) {
                     echo json_encode(['status' => 'erro', 'msg' => 'Dados inválidos.']);
                     return;
