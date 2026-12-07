@@ -47,6 +47,7 @@ $paginas = [
     '/login.php'           => 'login.php',
     '/admin_usuarios.php'  => 'admin_usuarios.php',
     '/importar-banco'      => 'importar_banco.php', // só responde com MBESCALA_IMPORT_TOKEN definido
+    '/exportar-banco'      => 'exportar_banco.php', // só responde com MBESCALA_EXPORT_TOKEN definido
 ];
 if (isset($paginas[$caminho])) {
     $executar($paginas[$caminho]);
