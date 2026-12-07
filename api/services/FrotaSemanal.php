@@ -178,6 +178,7 @@ final class FrotaSemanal
             'alocadas_na_semana'=>$preservadas, 'inviaveis'=>$categorias['INVIAVEL'] ?? 0,
             'indisponiveis'=>$categorias['INDISPONIVEL'] ?? 0, 'sem_dados'=>$categorias['SEM_DADOS'] ?? 0,
             'aguardando_recurso'=>$categorias['AGUARDANDO_RECURSO'] ?? 0,
+            'sem_vinculo_frota'=>count(array_filter($pendencias, static fn($p) => ($p['codigo'] ?? null) === 'SEM_VINCULO_FROTA')),
         ];
         $resultado['compatibilidade_fisica'] = FrotaRepositorio::COMPATIBILIDADE_FISICA;
         return $resultado;
@@ -228,8 +229,9 @@ final class FrotaSemanal
         }
         $candidatos = $catalogo['veiculos'] ?? [];
         $bloqueio = ($catalogo['habilitados'] ?? 0) > 0
-            ? ['categoria'=>'INDISPONIVEL', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
-            : ['categoria'=>'INVIAVEL', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
+            ? ['categoria'=>'INDISPONIVEL', 'codigo'=>'FROTA_SEM_DISPONIVEIS', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
+            : ['categoria'=>'INVIAVEL', 'codigo'=>'SEM_VINCULO_FROTA', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
+        $motivos = [];
         foreach ($candidatos as $candidato) {
             $id = (int)$candidato['id'];
             try {
@@ -245,10 +247,12 @@ final class FrotaSemanal
                     default => 'INVIAVEL',
                 };
                 $bloqueio = ['categoria'=>$categoria, 'motivo'=>$motivo];
+                $motivos[$motivo] = ($motivos[$motivo] ?? 0) + 1;
                 continue;
             }
             if ($janela['inicio'] <= $agora) {
                 $bloqueio = ['categoria'=>'INDISPONIVEL', 'motivo'=>'A janela de preparação do veículo já começou.'];
+                $motivos[$bloqueio['motivo']] = ($motivos[$bloqueio['motivo']] ?? 0) + 1;
                 continue;
             }
             $a = $janela['inicio']->format('Y-m-d H:i:s');
@@ -256,12 +260,15 @@ final class FrotaSemanal
             foreach ($ocupacoes[$id] ?? [] as $reserva) {
                 if ($a < $reserva['fim_ocupacao'] && $b > $reserva['inicio_ocupacao']) {
                     $bloqueio = ['categoria'=>'INDISPONIVEL', 'motivo'=>'Veículo reservado para outra proposta no mesmo intervalo.'];
+                    $motivos[$bloqueio['motivo']] = ($motivos[$bloqueio['motivo']] ?? 0) + 1;
                     continue 2;
                 }
             }
             return [$viagem + ['id_veiculo'=>$id, 'placa'=>$candidato['placa'], 'inicio_ocupacao'=>$a, 'fim_ocupacao'=>$b], null];
         }
-        return [null, $bloqueio];
+        // Preserve the legacy category and expose all tested candidate rejection reasons.
+        ksort($motivos);
+        return [null, $bloqueio + ['habilitados'=>(int)($catalogo['habilitados'] ?? 0), 'candidatos'=>count($candidatos), 'motivos_candidatos'=>$motivos]];
     }
 
     private function resultado(array $alocacoes, bool $idempotente): array

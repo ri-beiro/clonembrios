@@ -95,7 +95,8 @@
         });
         const pendencias = dados.pendencias.map((item) => {
             const linha = document.createElement('li');
-            linha.textContent = `${app._formatDateBr(item.data_escala)} · ${viagem(item)} · ${item.motivo}`;
+            const detalhes = Object.entries(item.motivos_candidatos || {}).map(([motivo, qtd]) => `${qtd} × ${motivo}`).join(' | ');
+            linha.textContent = `${app._formatDateBr(item.data_escala)} · ${viagem(item)} · ${item.motivo}${Number.isInteger(item.habilitados) ? ` · Habilitados: ${item.habilitados}; candidatos disponíveis: ${item.candidatos}` : ''}${detalhes ? ` · ${detalhes}` : ''}`;
             return linha;
         });
         obter('propostas').replaceChildren(...propostas);
@@ -108,6 +109,7 @@
             `inviáveis (${resumo.inviaveis}), indisponíveis (${resumo.indisponiveis}),`,
             `sem dados operacionais (${resumo.sem_dados}), aguardando recurso (${resumo.aguardando_recurso}).`,
             `Já alocadas na semana (${resumo.alocadas_na_semana}).`,
+            resumo.sem_vinculo_frota ? `Sem cadastro de compatibilidade (${resumo.sem_vinculo_frota}, incluídas nas inviáveis). Habilite as rotas no cadastro de veículos.` : '',
             'Compatibilidade física desconhecida. Faltam dados de capacidade, peso, volume, dimensões e acesso às lojas.',
         ].join(' ');
         const lote = dados.segmento;

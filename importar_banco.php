@@ -78,8 +78,13 @@ function mbExecutarScriptTransacao(string $sql, bool $confirmar): array
                 break;
             }
         }
-        $ultima = $consultas ? end($consultas) : [];
-        $situacao = $ultima[0]['resultado'] ?? null;
+        // Usa a última consulta que trouxe a coluna "resultado" (pode haver diagnósticos depois dela).
+        $situacao = null;
+        foreach ($consultas as $linhas) {
+            if (isset($linhas[0]) && array_key_exists('resultado', $linhas[0])) {
+                $situacao = $linhas[0]['resultado'];
+            }
+        }
         if (!$erros && $situacao === 'AGUARDAR_VALIDACAO_ANTES_DO_COMMIT' && $confirmar) {
             $pdo->exec('COMMIT');
             $acao = 'COMMIT';

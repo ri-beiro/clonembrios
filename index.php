@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=94">
+    <link rel="stylesheet" href="css/style.css?v=98.1-frota">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -888,7 +888,7 @@ window.fetch = function(resource, config = {}) {
                     <button type="button" id="frota-semanal-proximo" class="btn btn-secondary" hidden>Abrir próximo lote</button>
                 </div>
             </section>
-            <script src="js/frota-semanal.js?v=4" defer></script>
+            <script src="js/frota-semanal.js?v=5" defer></script>
             <?php endif; ?>
 
             <div class="frota-filtros" id="frota-pendencias-pag" hidden>
@@ -897,8 +897,9 @@ window.fetch = function(resource, config = {}) {
                 <button type="button" class="btn btn-secondary" onclick="app.mudarPaginaPendenciasFrota(1)">Próximas pendências</button>
             </div>
             <section class="gantt-board" id="gantt-veiculos-board" style="padding: 0 40px 40px;">
+                <div class="frota-week-legend" aria-label="Legenda da escala semanal"><span><i class="frota-week-carga"></i>Carregamento</span><span><i class="frota-week-rota"></i>Viagem</span><span><i class="frota-week-setup"></i>Setup</span><span><i class="frota-week-parada"></i>Parada</span><span>Contorno vermelho: conflito</span></div>
                 <div id="gantt-veic-wrap">
-                    <table class="modern-table gantt-table">
+                    <table class="modern-table gantt-table mb-week-timeline">
                         <thead id="gantt-veic-head"></thead>
                         <tbody id="gantt-veic-body"></tbody>
                     </table>
@@ -1878,6 +1879,8 @@ window.fetch = function(resource, config = {}) {
                 </select>
             </div>
             <div class="form-group">
+                <label for="veic-rotas-busca">Buscar rota (primária ou secundária)</label>
+                <input id="veic-rotas-busca" class="input-modern" type="search" placeholder="Código da rota" oninput="app.filtrarRotasVeiculo(this.value)">
                 <label>Rotas Primárias (Prioridade)</label>
                 <div id="veic-rotas-prim-list" style="display:flex;gap:8px;flex-wrap:wrap;padding:10px;background:rgba(16,185,129,0.08);border-radius:8px;border:1px solid rgba(16,185,129,0.2);max-height:150px;overflow-y:auto;margin-bottom:8px"></div>
             </div>
@@ -2269,7 +2272,7 @@ window.fetch = function(resource, config = {}) {
     <form method="dialog" style="margin-top:16px;text-align:right"><button id="auto-preencher-cascata" type="button" class="btn btn-secondary" hidden disabled>Tentar realocação</button> <button id="auto-preencher-fechar" class="btn btn-primary" type="submit" disabled>Fechar</button></form>
 </dialog>
 <?php endif; ?>
-<script src="js/app.js?v=98.0.0"></script>
+<script src="js/app.js?v=98.1-frota"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=13"></script>
 <?php endif; ?>

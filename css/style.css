@@ -1521,3 +1521,29 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
     display: block; font-size: 9px; line-height: 1.15; font-weight: 700;
     color: var(--text); letter-spacing: 0; text-transform: uppercase;
 }
+
+/* Frota semanal: mesma régua civil da operação; escopo apenas do Gantt semanal de veículos. */
+#view-gantt-veiculos #gantt-veiculos-board { padding-inline: clamp(10px,1.5vw,24px) !important; min-width:0; }
+#view-gantt-veiculos #gantt-veic-wrap { overflow:auto; }
+#view-gantt-veiculos .mb-week-timeline { width:100%; min-width:1200px; table-layout:fixed; border-collapse:separate; border-spacing:0; }
+#view-gantt-veiculos .mb-week-timeline .mot-col { width:205px; }
+#view-gantt-veiculos .mb-week-day-head { padding:0; text-align:center; }
+#view-gantt-veiculos .mb-week-day-button { appearance:none; border:0; background:transparent; color:var(--text); font:inherit; display:flex; justify-content:space-between; gap:4px; width:100%; padding:8px 7px 5px; cursor:pointer; }
+#view-gantt-veiculos .mb-week-day-button span:last-child { color:var(--text-muted); font-size:10px; }
+#view-gantt-veiculos .mb-week-ruler { display:flex; justify-content:space-between; padding:4px 2px 5px; border-top:1px solid var(--border); color:var(--text-muted); font-size:9px; }
+#view-gantt-veiculos td.mb-week-cell { padding:0!important; vertical-align:top; background-image:linear-gradient(to right, transparent calc(100% - 1px), var(--border) calc(100% - 1px))!important; background-size:25% 100%!important; background-repeat:repeat-x!important; }
+#view-gantt-veiculos .frota-week-track { position:relative; }
+#view-gantt-veiculos .frota-week-event { position:absolute; left:0; width:100%; height:48px; pointer-events:none; }
+#view-gantt-veiculos .frota-week-label { position:absolute; top:2px; left:var(--frota-label-left,0%); width:38%; height:19px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; text-align:left; background:transparent; color:var(--text); border:0; border-radius:3px; font:600 10px/1.2 var(--font-ui); pointer-events:auto; }
+#view-gantt-veiculos button.frota-week-label { cursor:pointer; }
+#view-gantt-veiculos button.frota-week-label:hover, #view-gantt-veiculos button.frota-week-label:focus-visible { background:var(--accent-soft); outline:1px solid var(--accent); }
+#view-gantt-veiculos .frota-week-bar { position:absolute; top:22px; height:22px; border-radius:3px; pointer-events:auto; box-sizing:border-box; }
+#view-gantt-veiculos .frota-week-carga { background:#23966c; }
+#view-gantt-veiculos .frota-week-rota { background:#4679b9; }
+#view-gantt-veiculos .frota-week-setup { background:#c3913b; }
+#view-gantt-veiculos .frota-week-parada { background:#b45309; }
+#view-gantt-veiculos .is-overlap .frota-week-bar { outline:1px solid var(--status-red,#dc2626); }
+#view-gantt-veiculos .frota-week-fallback .frota-week-label { position:static; display:block; width:100%; }
+#view-gantt-veiculos .frota-week-legend { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:11px; color:var(--text-muted); padding:8px 2px; }
+#view-gantt-veiculos .frota-week-legend span { display:inline-flex; align-items:center; gap:5px; }
+#view-gantt-veiculos .frota-week-legend i { width:12px; height:10px; border-radius:2px; }

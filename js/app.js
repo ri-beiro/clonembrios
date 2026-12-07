@@ -5044,6 +5044,8 @@ const app = {
         if (!divP || !divS) return;
         divP.innerHTML = '';
         divS.innerHTML = '';
+        const busca = document.getElementById('veic-rotas-busca');
+        if (busca) busca.value = '';
         items.forEach(r => {
             const isP = primarias.includes(r.id) ? 'checked' : '';
             const isS = secundarias.includes(r.id) ? 'checked' : '';
@@ -5058,6 +5060,13 @@ const app = {
                 </label>
             `;
         });
+    },
+
+    filtrarRotasVeiculo(valor) {
+        const busca = String(valor || '').trim().toUpperCase();
+        for (const cb of document.querySelectorAll('.chk-rota-veic-p, .chk-rota-veic-s')) {
+            cb.closest('label').style.display = String(cb.value).toUpperCase().includes(busca) ? 'flex' : 'none';
+        }
     },
 
     toggleRotaExclusiva(cb, tipo) {
@@ -5339,14 +5348,56 @@ const app = {
                 ? `Reserva ${escala.ocupacao_inicio} → ${escala.ocupacao_fim}` : ''].filter(Boolean).join(' · ');
     },
 
+    // Weekly fleet timeline: use the same civil-day clipping as the daily view.
+    _timelineFrotaSemanal(celula, dia, idVeiculo, editar, hoje, agoraLocal) {
+        const eventos = [], semJanela = [];
+        const pos = (intervalo, classe, titulo) => `<span class="frota-week-bar ${classe}" style="left:${intervalo.left}%;width:${intervalo.width}%" title="${escHtml(titulo)}"></span>`;
+        for (const esc of celula.escalas) {
+            const janela = this._intervalosEscalaNoDia(esc, dia);
+            const partes = janela ? [janela.carregamento, janela.rota, janela.setup].filter(Boolean) : [];
+            const titulo = this._descricaoViagemFrota(esc);
+            const acao = editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje
+                ? `onclick="app.abrirTrocaVeiculoPorId(${Number(esc.id)})"` : '';
+            const label = (acao ? `<button type="button" ${acao}` : '<span') + ` class="frota-week-label" title="${escHtml(titulo)}">${escHtml(esc.id_rota || 'Rota')}</${acao ? 'button' : 'span'}>`;
+            if (!partes.length) { semJanela.push(label); continue; }
+            const barras = [[janela.carregamento, 'frota-week-carga', 'Carregamento'], [janela.rota, 'frota-week-rota', titulo], [janela.setup, 'frota-week-setup', 'Setup']]
+                .filter(([intervalo]) => intervalo).map(([intervalo, classe, texto]) => pos(intervalo, classe, texto)).join('');
+            eventos.push({inicio: Math.min(...partes.map(x => x.left)), fim: Math.max(...partes.map(x => x.left+x.width)), label, barras});
+        }
+        for (const parada of celula.paradas) {
+            const janela = this._intervaloParadaNoDia(parada, dia);
+            if (!janela) continue;
+            const tipo = parada.tipo_parada === 'Emergencia' ? 'Emergência' : 'Manutenção';
+            const titulo = `${tipo} · ${parada.data_inicio} → ${parada.data_fim} · ${parada.motivo || ''}`;
+            const acao = editar && String(parada.data_inicio) > agoraLocal
+                ? `onclick="app.abrirModalParadaVeiculo(${idVeiculo},${Number(parada.id)})"` : '';
+            const label = (acao ? `<button type="button" ${acao}` : '<span') + ` class="frota-week-label" title="${escHtml(titulo)}">${tipo}</${acao ? 'button' : 'span'}>`;
+            eventos.push({inicio:janela.left, fim:janela.left+janela.width, label, barras:pos(janela,'frota-week-parada',titulo)});
+        }
+        eventos.sort((a,b) => a.inicio-b.inicio || a.fim-b.fim);
+        const trilhas = [];
+        // One lane per event when labels or real reservations overlap. Real overlap is highlighted separately.
+        for (const e of eventos) {
+            e.conflito = eventos.some(p => p !== e && e.inicio < p.fim && p.inicio < e.fim);
+            const labelInicio = Math.min(62, e.inicio);
+            const labelFim = labelInicio + 38;
+            let lane = trilhas.findIndex(t => t.every(p => (e.inicio >= p.fim || p.inicio >= e.fim) && (labelInicio >= p.labelFim || p.labelInicio >= labelFim)));
+            if (lane < 0) { lane = trilhas.length; trilhas.push([]); }
+            trilhas[lane].push({...e,labelInicio,labelFim});
+            e.lane = lane; e.labelInicio = labelInicio;
+        }
+        const html = eventos.map(e => `<div class="frota-week-event${e.conflito ? ' is-overlap' : ''}" style="top:${e.lane*48}px;--frota-label-left:${e.labelInicio}%">${e.label}${e.barras}</div>`).join('');
+        return `<div class="frota-week-track" style="min-height:${Math.max(1,trilhas.length)*48}px">${html}</div>${semJanela.length ? `<div class="frota-week-fallback">${semJanela.join('')}</div>` : ''}`;
+    },
+
     renderGanttVeiculos(data) {
         const dias = this._diasFrota(data);
         const hoje = this._dataFrotaISO(new Date());
         const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-        const th = dias.map((dia, indice) => `<th class="${dia === hoje ? 'today-col' : ''}" style="min-width:170px">
-            <button type="button" class="frota-dia" onclick="app.abrirGanttDiaVeiculos('${dia}')">
-                ${this._formatDateBr(dia)} · ${diasSemana[indice]} <i class="fa-solid fa-clock" aria-hidden="true"></i>
-            </button></th>`).join('');
+        const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">
+            <button type="button" class="mb-week-day-button" onclick="app.abrirGanttDiaVeiculos('${dia}')">
+                <span>${this._formatDateBr(dia)}</span><span>${diasSemana[indice]} <i class="fa-solid fa-clock" aria-hidden="true"></i></span>
+            </button><div class="mb-week-ruler" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></th>`).join('');
         document.getElementById('gantt-veic-head').innerHTML = `<tr><th class="mot-col">Frota</th>${th}</tr>`;
         const editar = this.session.perfil_acesso === 'admin';
         const agora = new Date();
@@ -5357,10 +5408,10 @@ const app = {
                 const id = Number(esc.id);
                 const titulo = this._descricaoViagemFrota(esc);
                 const content = `<span class="item-header"><strong>${escHtml(esc.id_rota || 'Rota')}</strong>
-                    <span class="item-status">${escHtml(esc.id_veiculo_db ? esc.status_escala : 'Sem veículo')}</span></span>
+                    <span class="item-status">${escHtml(esc.id_veiculo_db ? esc.status_escala : !esc.id_motorista_db ? 'Sem motorista' : 'Sem veículo')}</span></span>
                     <span class="item-meta">${escHtml(esc.motorista_nome || '—')} · ${escHtml(esc.hora_saida_manual || esc.horario_saida || '—')}</span>
                     ${esc.id_veiculo_db ? `<span class="item-meta">Carga ${Number(esc.veiculo_carregamento) || 0}m · Setup ${Number(esc.veiculo_setup) || 0}m</span>` : ''}`;
-                if (editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
+                if (editar && esc.id_motorista_db && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
                     return `<button type="button" class="escala-item frota-viagem status-${escHtml(esc.status_escala)}"
                         title="${escHtml(titulo)}" onclick="app.abrirTrocaVeiculoPorId(${id}, '${dia}')">${content}</button>`;
                 }
@@ -5380,14 +5431,7 @@ const app = {
             const conflitos = (data.conflitos || []).filter(c => Number(c.id_veiculo) === id);
             const celulasDia = dias.map(dia => {
                 const celula = celulas.get(`${id}|${dia}`) || {escalas: [], paradas: []};
-                const paradas = celula.paradas.map(p => {
-                    const tipo = p.tipo_parada === 'Emergencia' ? 'Emergência' : 'Manutenção';
-                    const titulo = `${tipo} · ${p.data_inicio} → ${p.data_fim} · ${p.motivo || ''}`;
-                    const botao = editar && String(p.data_inicio) > agoraLocal
-                        ? `<button type="button" class="btn-action" onclick="app.abrirModalParadaVeiculo(${id},${Number(p.id)})" aria-label="Editar parada"><i class="fa-solid fa-pen"></i></button>` : '';
-                    return `<div class="ocorrencia-block" title="${escHtml(titulo)}"><strong>${tipo}</strong>${botao}</div>`;
-                }).join('');
-                return `<td class="day-cell ${dia === hoje ? 'today-col' : ''}">${paradas}${listaViagens(celula.escalas, dia)}</td>`;
+                return `<td class="day-cell mb-week-cell ${dia === hoje ? 'today-col' : ''}">${this._timelineFrotaSemanal(celula, dia, id, editar, hoje, agoraLocal)}</td>`;
             }).join('');
             return `<tr><th class="mot-col" scope="row"><div class="mot-info">
                 <div class="mot-details"><strong>${escHtml(v.placa)}</strong><span>${escHtml(v.tipo_descricao || '')} · ${escHtml(v.status)}</span>
@@ -5491,6 +5535,7 @@ const app = {
         const data = this.frotaPlanejamento;
         const escala = [...(data?.escalas || []), ...(data?.pendencias || [])].find(e => Number(e.id) === Number(id));
         if (!escala || escala.status_escala === 'Cancelada' || escala.data_escala < this._dataFrotaISO(new Date())) return;
+        if (!escala.id_motorista_db && !escala.id_veiculo_db) { this.showToast('Atribua primeiro um motorista elegível para esta viagem.', 'info'); return; }
         const form = document.getElementById('form-troca-veiculo');
         const select = document.getElementById('troca-veic-select');
         const info = document.getElementById('troca-veic-info');
@@ -5510,13 +5555,13 @@ const app = {
             for (const veiculo of candidatos) {
                 const option = document.createElement('option');
                 option.value = Number(veiculo.id);
-                option.textContent = `${veiculo.placa} · ${veiculo.tipo_descricao || veiculo.prioridade || ''}`;
+                option.textContent = `${veiculo.placa} · ${veiculo.tipo_descricao || '—'} · ${veiculo.prioridade || '—'}`;
                 select.appendChild(option);
             }
             select.disabled = false;
             botoes[0].disabled = candidatos.length === 0;
             botoes[1].disabled = !escala.id_veiculo_db;
-            if (!candidatos.length) info.textContent += ` · ${this.mensagemOperacional(result.msg, 'Nenhum candidato autorizado para a rota.')}`;
+            if (!candidatos.length) info.textContent += ` · ${result.codigo === 'SEM_VINCULO_FROTA' ? 'Configure as rotas primárias/secundárias no cadastro de veículos.' : result.codigo === 'FROTA_SEM_DISPONIVEIS' ? 'Há veículos habilitados, mas nenhum está disponível.' : this.mensagemOperacional(result.msg, 'Nenhum candidato autorizado para a rota.')}`;
         } catch (error) {
             if (this._frotaEscalaSelecionada === escala) info.textContent += ` · ${this.mensagemOperacional(error.message)}`;
         }

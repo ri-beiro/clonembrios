@@ -124,13 +124,14 @@ final class FrotaRepositorio
         $limite = 100;
         $from = " FROM escalas_mbescala e
             JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
-            JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
             LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
             WHERE e.id_veiculo IS NULL AND COALESCE(e.status_escala,'Prevista')<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
               AND e.data_escala>=? AND e.data_escala<=?
+              AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
               AND (e.id_ajudante IS NULL OR aj.id IS NOT NULL)";
         $contagem = $this->db->prepare('SELECT COUNT(*)' . $from);
         $contagem->execute([$this->cd, $inicio, $fim]);
@@ -281,7 +282,9 @@ final class FrotaRepositorio
                 $disponiveis[] = $veiculo;
             }
         }
-        return $resultado + ['veiculos'=>$disponiveis, 'habilitados'=>count($habilitados)];
+        $diagnostico = !$habilitados ? ['codigo'=>'SEM_VINCULO_FROTA', 'msg'=>'Nenhum veículo habilitado para esta rota neste CD.']
+            : (!$disponiveis ? ['codigo'=>'FROTA_SEM_DISPONIVEIS', 'msg'=>'Nenhum veículo habilitado disponível neste CD.'] : []);
+        return $resultado + ['veiculos'=>$disponiveis, 'habilitados'=>count($habilitados)] + $diagnostico;
     }
 
     public function trilhaEscala(int $idEscala, int $idVeiculo): ?array
