@@ -7,6 +7,13 @@ require_once __DIR__ . '/FrotaRepositorio.php';
 final class FrotaSemanal
 {
     private const LIMITE = 100;
+
+    /** Tamanho do lote. MBESCALA_FROTA_LOTE (5 a 100) reduz o lote em ambientes com banco remoto e lento. */
+    private static function limite(): int
+    {
+        $valor = (int) getenv('MBESCALA_FROTA_LOTE');
+        return $valor >= 5 && $valor <= self::LIMITE ? $valor : self::LIMITE;
+    }
     private readonly EscalaEngine $engine;
     private readonly FrotaRepositorio $frota;
 
@@ -128,12 +135,12 @@ final class FrotaSemanal
             . ($segmentado ? ",$ordemHora AS ordem_hora" : '')
             . $pendentesSql . ($cursor === null ? '' : " AND $chave > (?,?,?)")
             . " ORDER BY e.data_escala,$ordem,e.id LIMIT "
-            . (self::LIMITE + 1) . ' FOR UPDATE');
+            . (self::limite() + 1) . ' FOR UPDATE');
         $stmt->execute([...$parametros, ...array_values($cursor ?? [])]);
         $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $proximo = null;
-        if (count($escalas) > self::LIMITE) {
-            if (!$segmentado) throw new DomainException('A semana contém mais de 100 escalas sem veículo. Abra a prévia por lotes.');
+        if (count($escalas) > self::limite()) {
+            if (!$segmentado) throw new DomainException('A semana contém mais de ' . self::limite() . ' escalas sem veículo. Abra a prévia por lotes.');
             array_pop($escalas);
             $ultima = $escalas[count($escalas) - 1];
             $proximo = ['data'=>$ultima['data_escala'], 'ordem_hora'=>(int)$ultima['ordem_hora'], 'id_escala'=>(int)$ultima['id']];
@@ -163,7 +170,7 @@ final class FrotaSemanal
                 [...$parametros, ...array_values($cursor)]);
             $semVeiculo = $this->contar($pendentesSql, $parametros);
             $resultado['segmento'] = [
-                'apos'=>$cursor, 'proximo'=>$proximo, 'limite'=>self::LIMITE, 'analisadas'=>count($escalas),
+                'apos'=>$cursor, 'proximo'=>$proximo, 'limite'=>self::limite(), 'analisadas'=>count($escalas),
                 'sem_veiculo'=>$semVeiculo, 'anteriores'=>$anteriores,
                 'posteriores'=>max(0, $semVeiculo - $anteriores - count($escalas)),
             ];
