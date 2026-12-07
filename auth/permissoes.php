@@ -145,7 +145,24 @@ function mbMenuForAccess(array $grants, string $perfil, bool $superadmin, ?strin
     if (mbCanAdminUsers($perfil, $superadmin)) {
         $chaves['administracao.usuarios'] = true;
     }
+    $visiveis = mbMenusVisiveisAmbiente();
+    if ($visiveis !== null) {
+        $chaves = array_intersect_key($chaves, array_flip($visiveis));
+    }
     return array_intersect_key(mbMenuCatalog(), $chaves);
+}
+
+/**
+ * Ambiente de teste: MBESCALA_MENUS_VISIVEIS limita os menus (e as APIs ligadas a eles)
+ * a uma lista de chaves do catálogo, separadas por vírgula. Vazio = sem restrição.
+ */
+function mbMenusVisiveisAmbiente(): ?array
+{
+    $valor = trim((string) getenv('MBESCALA_MENUS_VISIVEIS'));
+    if ($valor === '') {
+        return null;
+    }
+    return array_values(array_filter(array_map('trim', explode(',', $valor)), 'strlen'));
 }
 
 function mbCanAdminUsers(string $perfil, bool $superadmin): bool

@@ -55,3 +55,15 @@ MYSQL_HOST=127.0.0.1 MYSQL_DATABASE=mbescala MYSQL_USERNAME=root MYSQL_PASSWORD=
 - Upload de arquivo (PDF/planilha) até ~4,5 MB por requisição.
 - Cada requisição pode levar no máximo 60 s (`maxDuration` no `vercel.json`).
 - Os dados ficam no MySQL; nada é gravado no disco da Vercel.
+
+## Somente menus de Frota (ambiente de teste)
+
+`MBESCALA_MENUS_VISIVEIS` limita os menus visíveis (e as APIs ligadas a eles) a uma
+lista de chaves do catálogo (`mbMenuCatalog()` em `auth/permissoes.php`), separadas por vírgula.
+No teste está como:
+
+```
+frota.escala,frota.historico,cadastros.veiculos,cadastros.tipos_modulares
+```
+
+Remova a variável (ou deixe vazia) para voltar a mostrar todos os menus.
