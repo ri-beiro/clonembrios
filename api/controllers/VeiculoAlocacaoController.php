@@ -98,22 +98,38 @@ class VeiculoAlocacaoController
         $segmentado = $dados['segmentado'] ?? false;
         if (!is_bool($segmentado)) throw new InvalidArgumentException('O modo de prévia semanal é inválido.');
         $apos = $dados['apos'] ?? null;
+        $limite = $dados['limite'] ?? 100;
+        FrotaSemanal::validarLimite($segmentado, $limite);
+        // Login, CSRF e CD já conferidos pelo roteador. O cálculo usa o contexto
+        // fixado nesta requisição e lê a identidade para a auditoria; não grava a sessão.
+        // Permite consultar a trava se a resposta HTTP anterior se perder.
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        $tic = microtime(true);
+        error_log('[MBEscala/Frota] Inicio ' . $acao . ' CD=' . $this->sigla_cd . ' semana=' . $inicio . ' limite=' . $limite . ' cursor=' . (is_array($apos) && is_int($apos['id_escala'] ?? null) ? $apos['id_escala'] : 'inicio'));
         try {
-            $resultado = $acao === 'semanal_previa' ? $servico->prever($inicio, $segmentado, $apos) : $servico->confirmar(
+            $resultado = $acao === 'semanal_previa' ? $servico->prever($inicio, $segmentado, $apos, $limite) : $servico->confirmar(
                 $inicio, $dados['token'] ?? null, $dados['motivo'] ?? null, (int)($_SESSION['user_id'] ?? 0),
-                $segmentado, $apos
+                $segmentado, $apos, $limite
             );
         } catch (PDOException $e) {
             if (($e->errorInfo[1] ?? null) !== 1146) throw $e;
             $this->responder(503, ['status'=>'erro', 'msg'=>'Estrutura da Frota semanal indisponível. Confira as migrações.']);
             return;
+        } finally {
+            error_log('[MBEscala/Frota] Fim ' . $acao . ' CD=' . $this->sigla_cd . ' semana=' . $inicio . ' ms=' . (int)((microtime(true)-$tic)*1000));
         }
+        $resultado['duracao_ms'] = (int)((microtime(true)-$tic)*1000);
         $this->responder(200, $resultado);
     }
 
     private function processGet(string $action): void
     {
         switch ($action) {
+            case 'semanal_estado':
+                if ($this->perfil !== 'admin') { $this->responder(403, ['status'=>'erro','msg'=>'Acesso negado.']); return; }
+                require_once __DIR__ . '/../services/FrotaSemanal.php';
+                $this->responder(200, (new FrotaSemanal($this->db, $this->sigla_cd))->estado($this->dia($_GET['inicio'] ?? null)->format('Y-m-d')));
+                return;
             case 'planejamento':
             case 'historico':
                 $this->periodo($action === 'historico');

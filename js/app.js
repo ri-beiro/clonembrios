@@ -5387,11 +5387,13 @@ const app = {
             e.lane = lane; e.labelInicio = labelInicio;
         }
         const html = eventos.map(e => `<div class="frota-week-event${e.conflito ? ' is-overlap' : ''}" style="top:${e.lane*48}px;--frota-label-left:${e.labelInicio}%">${e.label}${e.barras}</div>`).join('');
-        return `<div class="frota-week-track" style="min-height:${Math.max(1,trilhas.length)*48}px">${html}</div>${semJanela.length ? `<div class="frota-week-fallback">${semJanela.join('')}</div>` : ''}`;
+        return `<div class="frota-week-track" style="min-height:${Math.max(88, Math.max(1,trilhas.length)*48)}px">${html}${!eventos.length && !semJanela.length ? '<span class="frota-week-empty">Sem ocupação registrada</span>' : ''}</div>${semJanela.length ? `<div class="frota-week-fallback">${semJanela.join('')}</div>` : ''}`;
     },
 
     renderGanttVeiculos(data) {
         const dias = this._diasFrota(data);
+        const versao = document.getElementById('frota-gantt-versao');
+        if (versao) versao.textContent = 'Gantt V98.2 carregado';
         const hoje = this._dataFrotaISO(new Date());
         const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
         const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">

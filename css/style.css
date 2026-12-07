@@ -1547,3 +1547,11 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 #view-gantt-veiculos .frota-week-legend { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:11px; color:var(--text-muted); padding:8px 2px; }
 #view-gantt-veiculos .frota-week-legend span { display:inline-flex; align-items:center; gap:5px; }
 #view-gantt-veiculos .frota-week-legend i { width:12px; height:10px; border-radius:2px; }
+
+/* V98.2: mesma régua/altura mínima da matriz de motoristas, inclusive sem atribuições. */
+#view-gantt-veiculos .mb-week-ruler { font-size:8px; font-variant-numeric:tabular-nums; }
+#view-gantt-veiculos .mb-week-ruler span { position:relative; width:0; display:flex; justify-content:center; }
+#view-gantt-veiculos .mb-week-ruler span:first-child { justify-content:flex-start; }
+#view-gantt-veiculos .mb-week-ruler span:last-child { justify-content:flex-end; }
+#view-gantt-veiculos td.mb-week-cell { height:88px; min-height:88px; }
+#view-gantt-veiculos .frota-week-empty { display:block; text-align:center; color:var(--text-muted); font-size:10px; padding:30px 4px 0; }

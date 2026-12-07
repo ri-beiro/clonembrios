@@ -8,11 +8,12 @@ final class FrotaSemanal
 {
     private const LIMITE = 100;
 
-    /** Tamanho do lote. MBESCALA_FROTA_LOTE (5 a 100) reduz o lote em ambientes com banco remoto e lento. */
-    private static function limite(): int
+    public static function validarLimite(bool $segmentado, mixed $limite): int
     {
-        $valor = (int) getenv('MBESCALA_FROTA_LOTE');
-        return $valor >= 5 && $valor <= self::LIMITE ? $valor : self::LIMITE;
+        if (!is_int($limite) || $limite < 1 || $limite > self::LIMITE || (!$segmentado && $limite !== self::LIMITE)) {
+            throw new InvalidArgumentException('Limite do lote de frota inválido.');
+        }
+        return $limite;
     }
     private readonly EscalaEngine $engine;
     private readonly FrotaRepositorio $frota;
@@ -23,15 +24,39 @@ final class FrotaSemanal
         $this->frota = new FrotaRepositorio($db, $cd);
     }
 
-    public function prever(string $inicio, bool $segmentado = false, mixed $apos = null): array
+    /** Leitura leve para o painel: não adquire trava nem avalia candidatos. */
+    public function estado(string $inicio): array
     {
         $fim = $this->fimSemana($inicio);
-        $cursor = $this->validarCursor($apos, $segmentado, $inicio, $fim);
-        return $this->transacao(fn (): array => $this->calcular($inicio, $fim, $segmentado, $cursor));
+        $stmt = $this->db->prepare("SELECT e.data_escala AS data, COUNT(*) AS total,
+            SUM(e.id_veiculo IS NULL) AS sem_veiculo
+            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
+            WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
+              AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
+            GROUP BY e.data_escala ORDER BY e.data_escala");
+        $stmt->execute([$this->cd,$inicio,$fim]);
+        $dias = array_map(static fn($d) => ['data'=>$d['data'],'total'=>(int)$d['total'],
+            'sem_veiculo'=>(int)$d['sem_veiculo']], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        $lock = $this->db->prepare('SELECT IS_USED_LOCK(?)');
+        $lock->execute(['MBEscala:plan:' . substr(hash('sha256',$this->cd),0,40)]);
+        $dono = $lock->fetchColumn();
+        return ['status'=>'sucesso','sigla_cd'=>$this->cd,'inicio'=>$inicio,'fim'=>$fim,'dias'=>$dias,
+            'sem_veiculo'=>array_sum(array_column($dias,'sem_veiculo')),
+            'alocadas'=>array_sum(array_column($dias,'total'))-array_sum(array_column($dias,'sem_veiculo')),
+            'planejamento_ativo'=>$dono === false ? null : $dono !== null];
     }
 
-    public function confirmar(string $inicio, mixed $token, mixed $motivo, int $ator, bool $segmentado = false, mixed $apos = null): array
+    public function prever(string $inicio, bool $segmentado = false, mixed $apos = null, mixed $limite = self::LIMITE): array
     {
+        $limite = self::validarLimite($segmentado, $limite);
+        $fim = $this->fimSemana($inicio);
+        $cursor = $this->validarCursor($apos, $segmentado, $inicio, $fim);
+        return $this->transacao(fn (): array => $this->calcular($inicio, $fim, $segmentado, $cursor, $limite));
+    }
+
+    public function confirmar(string $inicio, mixed $token, mixed $motivo, int $ator, bool $segmentado = false, mixed $apos = null, mixed $limite = self::LIMITE): array
+    {
+        $limite = self::validarLimite($segmentado, $limite);
         $fim = $this->fimSemana($inicio);
         $cursor = $this->validarCursor($apos, $segmentado, $inicio, $fim);
         if ($ator <= 0 || !is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token)
@@ -40,7 +65,7 @@ final class FrotaSemanal
         }
         $motivo = trim($motivo);
 
-        return $this->transacao(function () use ($inicio, $fim, $token, $motivo, $ator, $segmentado, $cursor): array {
+        return $this->transacao(function () use ($inicio, $fim, $token, $motivo, $ator, $segmentado, $cursor, $limite): array {
             $stmt = $this->db->prepare('SELECT id_usuario, motivo, alocacoes
                 FROM frota_semanal_lotes_mbescala WHERE sigla_cd=? AND inicio=? AND token=? FOR UPDATE');
             $stmt->execute([$this->cd, $inicio, $token]);
@@ -52,7 +77,7 @@ final class FrotaSemanal
                 return $this->resultado(json_decode($recibo['alocacoes'], true, 512, JSON_THROW_ON_ERROR), true);
             }
 
-            $plano = $this->calcular($inicio, $fim, $segmentado, $cursor);
+            $plano = $this->calcular($inicio, $fim, $segmentado, $cursor, $limite);
             if (!hash_equals($plano['token'], $token)) {
                 throw new DomainException('A programação mudou. Gere uma nova prévia.');
             }
@@ -89,7 +114,7 @@ final class FrotaSemanal
                 if ($this->db->inTransaction()) $this->db->rollBack();
                 throw $e;
             }
-        });
+        }, 0);
     }
 
     private function fimSemana(string $inicio): string
@@ -114,7 +139,7 @@ final class FrotaSemanal
         return ['data'=>$apos['data'], 'ordem_hora'=>$apos['ordem_hora'], 'id_escala'=>$apos['id_escala']];
     }
 
-    private function calcular(string $inicio, string $fim, bool $segmentado, ?array $cursor): array
+    private function calcular(string $inicio, string $fim, bool $segmentado, ?array $cursor, int $limite): array
     {
         $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
         // TIME do MySQL admite horários que não representam hora civil. Mesmo
@@ -135,12 +160,12 @@ final class FrotaSemanal
             . ($segmentado ? ",$ordemHora AS ordem_hora" : '')
             . $pendentesSql . ($cursor === null ? '' : " AND $chave > (?,?,?)")
             . " ORDER BY e.data_escala,$ordem,e.id LIMIT "
-            . (self::limite() + 1) . ' FOR UPDATE');
+            . ($limite + 1) . ' FOR UPDATE');
         $stmt->execute([...$parametros, ...array_values($cursor ?? [])]);
         $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);
         $proximo = null;
-        if (count($escalas) > self::limite()) {
-            if (!$segmentado) throw new DomainException('A semana contém mais de ' . self::limite() . ' escalas sem veículo. Abra a prévia por lotes.');
+        if (count($escalas) > $limite) {
+            if (!$segmentado) throw new DomainException('A semana contém mais de 100 escalas sem veículo. Abra a prévia por lotes.');
             array_pop($escalas);
             $ultima = $escalas[count($escalas) - 1];
             $proximo = ['data'=>$ultima['data_escala'], 'ordem_hora'=>(int)$ultima['ordem_hora'], 'id_escala'=>(int)$ultima['id']];
@@ -170,13 +195,13 @@ final class FrotaSemanal
                 [...$parametros, ...array_values($cursor)]);
             $semVeiculo = $this->contar($pendentesSql, $parametros);
             $resultado['segmento'] = [
-                'apos'=>$cursor, 'proximo'=>$proximo, 'limite'=>self::limite(), 'analisadas'=>count($escalas),
+                'apos'=>$cursor, 'proximo'=>$proximo, 'limite'=>$limite, 'analisadas'=>count($escalas),
                 'sem_veiculo'=>$semVeiculo, 'anteriores'=>$anteriores,
                 'posteriores'=>max(0, $semVeiculo - $anteriores - count($escalas)),
             ];
             // Contadores informativos podem mudar por edições fora do lote.
             // A aprovação vincula a faixa escolhida, viagens e decisões dessa faixa.
-            $baseToken = ['segmentado', $this->cd, $inicio, $fim, $cursor, $propostas, $pendencias, $escalas];
+            $baseToken = ['segmentado', $this->cd, $inicio, $fim, $cursor, $limite, $propostas, $pendencias, $escalas];
         }
         $resultado['token'] = hash('sha256', json_encode($baseToken, JSON_THROW_ON_ERROR));
         $categorias = array_count_values(array_column($pendencias, 'categoria'));
@@ -239,10 +264,12 @@ final class FrotaSemanal
             ? ['categoria'=>'INDISPONIVEL', 'codigo'=>'FROTA_SEM_DISPONIVEIS', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
             : ['categoria'=>'INVIAVEL', 'codigo'=>'SEM_VINCULO_FROTA', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
         $motivos = [];
+        // Cache exclusivo desta viagem e desta prévia sem gravações.
+        $cacheRecursos = [];
         foreach ($candidatos as $candidato) {
             $id = (int)$candidato['id'];
             try {
-                $janela = $this->engine->avaliarAlocacaoVeiculo($viagem['id_escala'], $id, $viagem['data_escala'])['janela'];
+                $janela = $this->engine->avaliarAlocacaoVeiculo($viagem['id_escala'], $id, $viagem['data_escala'], $cacheRecursos)['janela'];
             } catch (RepousoNaoComprovado) {
                 return [null, $this->repousoPendente()];
             } catch (InvalidArgumentException $e) {

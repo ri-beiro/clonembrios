@@ -147,6 +147,7 @@ function mbApiPermissions(): array
             'utilizacao' => $read($historicoFrota), 'degradacao' => $read($historicoFrota),
             'listarParadas' => $read($escalaFrota),
             'alocar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
+            'semanal_estado' => $write($escalaFrota, ['GET'], ['admin'], false, 'propor'),
             'semanal_previa' => $write($escalaFrota, ['POST'], ['admin'], false, 'propor'),
             'semanal_confirmar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
             'desalocar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),

@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const root=path.resolve(__dirname,'..'),nodes={'gantt-veic-head':{},'gantt-veic-body':{},'frota-gantt-versao':{}};
+const ctx=vm.createContext({window:{APP_SESSION:{sigla_cd:'CDFT',perfil_acesso:'admin'},addEventListener(){}},document:{readyState:'loading',addEventListener(){},getElementById:id=>nodes[id]},console});
+vm.runInContext(fs.readFileSync(path.join(root,'js/app.js'),'utf8')+'\nthis.subject=app;',ctx);
+ctx.subject.renderGanttVeiculos({inicio:'2090-12-13',fim:'2090-12-19',veiculos:[{id:1,placa:'TESTE',status:'Disponivel'}],escalas:[],paradas:[],pendencias:[]});
+assert.equal((nodes['gantt-veic-head'].innerHTML.match(/mb-week-ruler/g)||[]).length,7);
+assert.equal((nodes['gantt-veic-body'].innerHTML.match(/Sem ocupação registrada/g)||[]).length,7);
+assert.equal(nodes['frota-gantt-versao'].textContent,'Gantt V98.2 carregado');
+assert.doesNotMatch(nodes['gantt-veic-body'].innerHTML,/frota-week-rota/);
+console.log('PASS régua, vazio real, identificação da interface e ausência de barras fictícias');

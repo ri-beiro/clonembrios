@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=98.1-frota">
+    <link rel="stylesheet" href="css/style.css?v=98.2-frota">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -817,7 +817,7 @@ window.fetch = function(resource, config = {}) {
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; padding: 0 40px;">
                 <div>
                     <h1 style="font-size:24px; font-weight:800"><i class="fa-solid fa-truck-ramp-box text-brand"></i> Escala da Frota</h1>
-                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz Semanal Exclusiva dos Veículos</p>
+                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.2 · <span id="frota-gantt-versao">Aguardando interface</span></p>
                 </div>
                 <?php if (getPerfil() === 'admin'): ?>
                 <div class="actions">
@@ -851,13 +851,19 @@ window.fetch = function(resource, config = {}) {
             </div>
 
             <?php if (getPerfil() === 'admin'): ?>
-            <section id="frota-semanal-painel" class="card" aria-labelledby="frota-semanal-titulo" style="margin: 0 12px 16px" hidden>
+            <dialog id="frota-semanal-painel" class="mb-publicacoes" aria-labelledby="frota-semanal-titulo" style="width:min(1000px,calc(100vw - 24px));margin:auto;overflow-wrap:anywhere">
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
                     <h2 id="frota-semanal-titulo">Atribuição semanal de veículos</h2>
                     <button type="button" id="frota-semanal-fechar" class="btn btn-secondary">Fechar prévia</button>
                 </div>
                 <p id="frota-semanal-contexto"></p>
                 <p id="frota-semanal-status" role="status" aria-live="polite"></p>
+                <progress id="frota-semanal-barra" max="1" value="0" style="width:100%;height:14px;margin:12px 0;accent-color:#BEF91B"></progress>
+                <p id="frota-semanal-total" aria-live="polite"></p>
+                <div id="frota-semanal-dias" style="margin:12px 0"></div>
+                <label style="display:block;margin:8px 0"><input type="checkbox" id="frota-semanal-continuar" checked> Abrir automaticamente a próxima prévia após confirmar um lote ou quando não houver propostas (nunca confirma automaticamente).</label>
+                <details open><summary>Histórico dos lotes desta consulta</summary><ol id="frota-semanal-lotes" style="max-height:10rem;overflow:auto;padding-left:24px"></ol></details>
+                <details><summary>Pendências acumuladas na consulta</summary><ul id="frota-semanal-acumuladas" style="max-height:12rem;overflow:auto"></ul></details>
                 <div id="frota-semanal-resultado" hidden>
                     <p id="frota-semanal-resumo"></p>
                     <div class="table-responsive" id="frota-semanal-tabela" style="max-height: 18rem;overflow:auto" hidden>
@@ -887,8 +893,8 @@ window.fetch = function(resource, config = {}) {
                     <button type="button" id="frota-semanal-refazer" class="btn btn-secondary" hidden>Refazer prévia deste lote</button>
                     <button type="button" id="frota-semanal-proximo" class="btn btn-secondary" hidden>Abrir próximo lote</button>
                 </div>
-            </section>
-            <script src="js/frota-semanal.js?v=5" defer></script>
+            </dialog>
+            <script src="js/frota-semanal.js?v=98.3-lotes" defer></script>
             <?php endif; ?>
 
             <div class="frota-filtros" id="frota-pendencias-pag" hidden>
@@ -2272,7 +2278,7 @@ window.fetch = function(resource, config = {}) {
     <form method="dialog" style="margin-top:16px;text-align:right"><button id="auto-preencher-cascata" type="button" class="btn btn-secondary" hidden disabled>Tentar realocação</button> <button id="auto-preencher-fechar" class="btn btn-primary" type="submit" disabled>Fechar</button></form>
 </dialog>
 <?php endif; ?>
-<script src="js/app.js?v=98.1-frota"></script>
+<script src="js/app.js?v=98.2-frota"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=13"></script>
 <?php endif; ?>

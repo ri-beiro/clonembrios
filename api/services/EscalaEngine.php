@@ -370,11 +370,15 @@ class EscalaEngine {
 
     // ─── GERAÇÃO AUTOMÁTICA ────────────────────────────────────────────────────
 
-    public function executarPlanejamentoSerializado(callable $operacao) {
+    public function executarPlanejamentoSerializado(callable $operacao, int $espera = 10) {
         $nome = 'MBEscala:plan:' . substr(hash('sha256', $this->sigla_cd), 0, 40);
-        $stmt = $this->conn->prepare('SELECT GET_LOCK(?, 10)');
-        $stmt->execute([$nome]);
-        if ((int)$stmt->fetchColumn() !== 1) throw new RuntimeException('Outro planejamento está em andamento neste CD. Tente novamente.');
+        if ($espera < 0 || $espera > 10) throw new InvalidArgumentException('Espera de planejamento inválida.');
+        $stmt = $this->conn->prepare('SELECT GET_LOCK(?, ?)');
+        $stmt->execute([$nome, $espera]);
+        if ((int)$stmt->fetchColumn() !== 1) {
+            if ($espera === 0) throw new DomainException('Outro planejamento está em andamento neste CD. Confira e retome quando estiver livre.');
+            throw new RuntimeException('Outro planejamento está em andamento neste CD. Tente novamente.');
+        }
         try {
             $this->carregouRegimeEmTransacao = null;
             $this->folgasPlanejadas=null;
@@ -2753,7 +2757,7 @@ class EscalaEngine {
     }
 
     /** Regras e janela comuns à alocação manual e à prévia semanal sem gravação. */
-    public function avaliarAlocacaoVeiculo($id_escala, $id_veiculo, $data_escala): array {
+    public function avaliarAlocacaoVeiculo($id_escala, $id_veiculo, $data_escala, ?array &$cacheRecursos = null): array {
         if (!$this->conn->inTransaction()) throw new LogicException('A avaliação da frota exige transação ativa.');
         $stmtEsc = $this->conn->prepare(
             "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, e.data_escala, e.atraso_minutos,
@@ -2801,23 +2805,38 @@ class EscalaEngine {
             'duracao_estimada_hs' => ProgramacaoViagem::duracao($esc), 'atraso_minutos' => $esc['atraso_minutos'],
             'grupo_exigido' => $esc['grupo_exigido'], 'is_restrito' => $esc['is_restrito'],
             'is_pernoite' => $esc['is_pernoite']];
-        if ($esc['id_motorista']) {
-            $lock = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
-            $lock->execute([$esc['id_motorista'], $this->sigla_cd]);
-            if (!$lock->fetchColumn() || !$this->validarMotoristaDisponivel($esc['id_motorista'], $rotaEfetiva, $data_escala, $id_escala)) {
-                throw new InvalidArgumentException('Motorista indisponível para a escala.');
-            }
-            $trava = $this->validarTravasDebug($esc['id_motorista'], $rotaEfetiva, $data_escala,
-                $veiculo['id_tipo_veiculo'], $id_escala);
-            if ($trava !== true) {
-                throw new InvalidArgumentException($trava);
-            }
-        }
-        if ($esc['id_ajudante']) {
-            $lock = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
-            $lock->execute([$esc['id_ajudante'], $this->sigla_cd]);
-            if (!$lock->fetchColumn() || !$this->validarAjudanteDisponivel($esc['id_ajudante'], $rotaEfetiva, $data_escala, $id_escala)) {
-                throw new InvalidArgumentException('Ajudante indisponível para a escala.');
+        // Apenas a prévia (sem mutações) fornece este cache local à viagem.
+        // Uma mesma viagem e tipo têm as mesmas regras de motorista/ajudante.
+        // Nunca reutilizar a disponibilidade da placa; a gravação de cada atribuição não usa cache.
+        $chaveRecursos = (int)$id_escala . ':' . $data_escala . ':' . (string)$veiculo['id_tipo_veiculo'];
+        if ($cacheRecursos !== null && array_key_exists($chaveRecursos, $cacheRecursos)) {
+            if ($cacheRecursos[$chaveRecursos] !== true) throw new InvalidArgumentException($cacheRecursos[$chaveRecursos]);
+        } else {
+            try {
+                if ($esc['id_motorista']) {
+                    $lock = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                    $lock->execute([$esc['id_motorista'], $this->sigla_cd]);
+                    if (!$lock->fetchColumn() || !$this->validarMotoristaDisponivel($esc['id_motorista'], $rotaEfetiva, $data_escala, $id_escala)) {
+                        throw new InvalidArgumentException('Motorista indisponível para a escala.');
+                    }
+                    $trava = $this->validarTravasDebug($esc['id_motorista'], $rotaEfetiva, $data_escala,
+                        $veiculo['id_tipo_veiculo'], $id_escala);
+                    if ($trava !== true) {
+                        throw new InvalidArgumentException($trava);
+                    }
+                }
+                if ($esc['id_ajudante']) {
+                    $lock = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
+                    $lock->execute([$esc['id_ajudante'], $this->sigla_cd]);
+                    if (!$lock->fetchColumn() || !$this->validarAjudanteDisponivel($esc['id_ajudante'], $rotaEfetiva, $data_escala, $id_escala)) {
+                        throw new InvalidArgumentException('Ajudante indisponível para a escala.');
+                    }
+                }
+                if ($cacheRecursos !== null) $cacheRecursos[$chaveRecursos] = true;
+            } catch (InvalidArgumentException $e) {
+                if ($e instanceof RepousoNaoComprovado) throw $e;
+                if ($cacheRecursos !== null) $cacheRecursos[$chaveRecursos] = $e->getMessage();
+                throw $e;
             }
         }
 

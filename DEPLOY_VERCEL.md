@@ -67,9 +67,3 @@ frota.escala,frota.historico,cadastros.veiculos,cadastros.tipos_modulares,cadast
 ```
 
 Remova a variável (ou deixe vazia) para voltar a mostrar todos os menus.
-
-## Lotes menores na prévia semanal da Frota
-
-A prévia semanal faz centenas de consultas por viagem. Com o banco remoto (Aiven), um lote de 100
-viagens passava do limite de 45 s do navegador. `MBESCALA_FROTA_LOTE` (5 a 100, padrão 100) reduz
-o tamanho do lote; no teste está `25`.
