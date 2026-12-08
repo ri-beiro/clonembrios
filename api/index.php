@@ -3,6 +3,12 @@
  * api/index.php — MBEscala V2.6
  * Roteador central de API com autenticação Multi-CD.
  */
+// V98.16: preservar contrato JSON mesmo quando uma revisão gera saída inesperada.
+// Não alterar respostas de outros módulos ou preflight CORS.
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'OPTIONS' && preg_match('~/api/rotas/malha_v987_(?:ativar|registrar|listar|backup)/?$~D', (string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH))) {
+    require_once __DIR__ . '/services/MalhaRespostaV9816.php';
+    MalhaRespostaV9816::iniciar();
+}
 require_once __DIR__ . '/../bootstrap.php';
 require_once __DIR__ . '/config/ConciliacaoPdf.php';
 

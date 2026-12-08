@@ -1,0 +1,16 @@
+PASS nova rota coerente recebe grupo/dia
+PASS categoria direta
+PASS formula antiga com offload
+PASS AG original e arredondada
+PASS vinculo nao impede publicacao e grupo anterior preservado
+PASS sem tempo nao usa cadastro antigo
+PASS pernoite manual preservado
+PASS confirmada futura replanejavel
+PASS historico PDF execucao e extra protegidos
+PASS rota nao afetada preservada
+PASS nova rota nos dias regulares ja gerados
+PASS inativacao cancela previsao nao historico
+PASS duplicidade sinalizada
+PASS preparacao iniciada protegida
+PASS antes da vigencia protegido
+15 verificações aprovadas.

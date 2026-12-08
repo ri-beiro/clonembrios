@@ -1,0 +1,9 @@
+PASS header exato novo
+PASS cabeçalho deslocado rejeitado
+PASS serial de Excel e horário fracionário
+PASS data e hora invalidas não inventadas
+PASS filtro CD e AG numérica bruta, preserva zero e fração
+PASS texto ou AG ausente não usa outra coluna
+PASS nenhum CD diferente do CDFT
+PASS linha inválida não é descartada silenciosamente
+8 verificações aprovadas.

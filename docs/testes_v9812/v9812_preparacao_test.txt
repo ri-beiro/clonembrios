@@ -1,0 +1,18 @@
+PASS volume sintético equivalente ao impacto: 39 lotes/2868 operações preparatórias
+PASS análise registra somente manifesto, sem dados operacionais
+PASS Preparação incompleta
+PASS Fontes ou cadastro mudaram
+PASS falha simulada
+PASS falha não avança cursor e não escreve operação
+PASS primeiro lote confirmado
+PASS consulta independente comprova progresso sem GET_LOCK
+PASS consulta independente identifica CD ocupado
+PASS Preparação mudou
+PASS preparação completa sem gravar escala ou rota
+PASS reconsulta após lote final idempotente
+PASS Conteúdo preparado divergente
+PASS reanálise descarta apenas staging
+PASS bloqueio global não cria preparação
+PASS 525 updates agrupados em 14 comandos com filtro CD
+PASS 525 inserts agrupados sem sobrescrever colisões
+17 verificações aprovadas. PDO simulado, sem MySQL.

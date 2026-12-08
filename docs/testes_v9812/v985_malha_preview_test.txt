@@ -1,0 +1,23 @@
+PASS AG fracionária arredonda ao inteiro mais próximo
+PASS AG original preservada, meia unidade para cima
+PASS AG como única fonte
+PASS nova rota contada uma vez; diagnóstico somente leitura
+PASS regra atual calculada com AG, sem CXS central
+PASS ida 40 + janela 120 + volta 40 + offload final 31
+PASS grupo sugerido e data de entrega explícitos
+PASS preserva grupo e não decide recorrência
+PASS impacto de histórico e escalas futuras
+PASS ausentes só propostas de inativação, exclui inativas
+PASS vínculos de frota apenas informativos
+PASS CXS zero exige confirmação
+PASS hora inválida não é inferida
+PASS 19 dias entre paradas e categorias conflitantes sinalizados
+PASS terceirizada não computa duplicado
+PASS não simula com dados inválidos/ausentes
+PASS ID duplicado recusado
+PASS chamada de escrita recusada
+PASS sem flag leitura recusado
+PASS AG ausente não usa cadastro central
+PASS endpoint sem comandos de gravação
+PASS diagnóstico isolado antes da importação antiga
+22 verificações aprovadas.

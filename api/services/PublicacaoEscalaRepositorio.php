@@ -179,8 +179,8 @@ final class PublicacaoEscalaRepositorio
                 av.id_veiculo AS id_veiculo_projecao, av.data_alocacao AS dia_frota, av.status AS status_frota,
                 av.hora_saida_planejada AS hora_frota, av.duracao_planejada AS duracao_frota,
                 ar.id AS registro_atraso
-            FROM rotas_mbescala r
-            JOIN escalas_mbescala e ON e.id_rota = r.id AND e.data_escala = ?
+            FROM escalas_mbescala e
+            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND e.data_escala = ?
             LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
             LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd
             LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd

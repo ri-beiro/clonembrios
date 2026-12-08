@@ -318,7 +318,7 @@ class EscalaController {
                                 r.grupo_exigido,r.horario_saida,r.duracao_estimada_hs,r.is_pernoite,r.is_restrito,e.atraso_minutos,
                                 e.id_ajudante
                          FROM escalas_mbescala e
-                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id AND r.sigla_cd = ?
+                         LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd = ?
                          LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = ?
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );
@@ -526,7 +526,7 @@ class EscalaController {
                     $stmtPre = $this->db->prepare(
                         "SELECT e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, r.is_restrito, r.grupo_exigido
                          FROM escalas_mbescala e
-                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+                         LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                          LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );
@@ -557,8 +557,7 @@ class EscalaController {
                     if ($desalocar_tipo === 'motorista' || $desalocar_tipo === 'ambos') {
                         $this->db->prepare(
                             "UPDATE escalas_mbescala e
-                             LEFT JOIN rotas_mbescala r
-                                ON r.id = e.id_rota
+                             LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                                AND r.sigla_cd = ?
                              SET e.id_motorista = NULL,
                                  e.status_escala = IF(e.status_escala = 'Confirmada', 'Extra Pendente', e.status_escala)
@@ -569,8 +568,7 @@ class EscalaController {
                     if ($desalocar_tipo === 'veiculo' || $desalocar_tipo === 'ambos') {
                         $this->db->prepare(
                             "UPDATE escalas_mbescala e
-                             LEFT JOIN rotas_mbescala r
-                                ON r.id = e.id_rota
+                             LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                                AND r.sigla_cd = ?
                              LEFT JOIN motoristas_mbescala m
                                 ON m.id = e.id_motorista
@@ -589,8 +587,7 @@ class EscalaController {
                     $stmtAfter = $this->db->prepare(
                         "SELECT e.id_motorista, e.id_veiculo, e.id_ajudante, r.is_restrito, r.grupo_exigido
                          FROM escalas_mbescala e
-                         LEFT JOIN rotas_mbescala r
-                            ON r.id = e.id_rota
+                         LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                            AND r.sigla_cd = ?
                          WHERE e.id = ?
                            AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND EXISTS (
@@ -642,7 +639,7 @@ class EscalaController {
                     $stmtPre = $this->db->prepare(
                         "SELECT e.id_motorista, e.id_veiculo, e.data_escala
                          FROM escalas_mbescala e
-                         LEFT JOIN rotas_mbescala r ON e.id_rota = r.id
+                         LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                          LEFT JOIN motoristas_mbescala m ON e.id_motorista = m.id
                          WHERE e.id = ? AND (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?)) FOR UPDATE"
                     );

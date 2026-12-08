@@ -43,7 +43,7 @@ final class ExcecoesLoteIntegrado
                 (e.id_motorista = m.id AND e.data_escala BETWEEN o.data AND COALESCE(DATE(o.ends_at), ?) AND COALESCE(e.status_escala, '') <> 'Cancelada')
                 OR (e.id_motorista IS NULL AND e.status_escala = 'Extra Pendente' AND e.data_escala <= COALESCE(DATE(o.ends_at), o.data)
                     AND EXISTS (SELECT 1 FROM escalas_auditoria_mbescala a WHERE $marca))
-            LEFT JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = m.sigla_cd
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd = m.sigla_cd
             WHERE o.data BETWEEN ? AND ? AND o.tipo IN ($marks)
             GROUP BY o.id, o.id_motorista, o.data, o.tipo, o.starts_at, o.ends_at, m.nome ORDER BY o.id",
             [$this->cd, $fimBusca, $dia, $fimBusca, ...$tiposSql]);
@@ -56,7 +56,7 @@ final class ExcecoesLoteIntegrado
         $saida = OcupacaoVeiculo::saidaSql();
         $fim = OcupacaoVeiculo::fimOperacionalSql($this->db);
         $eventos = $this->ler("SELECT o.id AS id_evento,o.id_motorista,o.data,o.tipo,o.hora_inicio,o.hora_fim,m.nome AS motorista,
-            (SELECT COUNT(*) FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=m.sigla_cd
+            (SELECT COUNT(*) FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=m.sigla_cd
              WHERE e.data_escala <= o.data AND $saida < TIMESTAMP(o.data,o.hora_fim) AND $fim > TIMESTAMP(o.data,o.hora_inicio)
                AND ((e.id_motorista=m.id AND e.status_escala <> 'Cancelada')
                  OR (e.id_motorista IS NULL AND e.status_escala='Extra Pendente'
@@ -438,7 +438,7 @@ final class ExcecoesLoteIntegrado
                 t.id AS tipo_veiculo,t.tempo_carregamento_minutos AS carregamento,t.tempo_setup_minutos AS setup,
                 aa.id AS auditoria_atestado, aa.id_veiculo_para AS veiculo_auditado,
                 (SELECT MAX(al.id) FROM escalas_auditoria_mbescala al WHERE al.id_escala = e.id) AS ultima_auditoria
-            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+            FROM escalas_mbescala e LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd = ?
             JOIN motoristas_mbescala m ON m.id = ? AND m.sigla_cd = ?
             LEFT JOIN escalas_auditoria_mbescala aa ON aa.id = (
                 SELECT MAX(a0.id) FROM escalas_auditoria_mbescala a0 WHERE $marca)

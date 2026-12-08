@@ -30,7 +30,7 @@ final class ImpactoGanttService
                            e.snapshot_origem, e.atraso_minutos,
                            a.duracao_planejada AS duracao_veiculo_planejada
                       FROM escalas_mbescala e
-                      JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                      JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
                  LEFT JOIN alocacoes_veiculo_mbescala a ON a.id_escala=e.id
                      WHERE e.id_rota IN ($marcas)
                        AND e.data_escala >= CURDATE()

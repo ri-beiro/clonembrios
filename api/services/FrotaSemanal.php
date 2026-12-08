@@ -30,7 +30,7 @@ final class FrotaSemanal
         $fim = $this->fimSemana($inicio);
         $stmt = $this->db->prepare("SELECT e.data_escala AS data, COUNT(*) AS total,
             SUM(e.id_veiculo IS NULL) AS sem_veiculo
-            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
+            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
             GROUP BY e.data_escala ORDER BY e.data_escala");
@@ -191,7 +191,7 @@ final class FrotaSemanal
         // esses registros precisam aparecer em alguma página como pendência.
         $ordemHora = "COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400)";
         $chave = "(e.data_escala,$ordemHora,e.id)";
-        $escopo = " FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
+        $escopo = " FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'";
         $parametros = [$this->cd, $inicio, $fim];

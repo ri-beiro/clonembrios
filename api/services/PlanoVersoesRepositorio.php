@@ -158,7 +158,7 @@ final class PlanoVersoesRepositorio
             $jaAplicadas = $this->ler(
                 "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala
                  FROM escalas_mbescala e
-                 JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+                 JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd = ?
                  WHERE e.data_escala = ? AND e.status_escala <> 'Cancelada'
                    AND EXISTS (
                        SELECT 1 FROM escalas_auditoria_mbescala a

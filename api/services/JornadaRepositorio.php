@@ -19,7 +19,7 @@ final class JornadaRepositorio
             $linha = $this->revisao($idEscala, $natureza);
             $revisao = $linha ? $this->projetar($linha) : null;
             if ($revisao && $natureza === 'planejamento' && (!self::mesmaProgramacao($revisao['snapshot_alocacao'], $escala)
-                || !$this->mesmaMalhaRegistrada($revisao['snapshot_alocacao'], $escala['id_rota']))) {
+                || !$this->mesmaMalhaRegistrada($revisao['snapshot_alocacao'], $escala))) {
                 $revisao['avaliacao']['estado'] = 'alocacao_alterada';
                 $revisao['avaliacao']['motivos'][] = 'A programação mudou desde o registro. Confira e registre nova revisão.';
             }
@@ -27,9 +27,7 @@ final class JornadaRepositorio
         }
         $triagem = null; $condicional = null;
         if ($series['planejamento']===null && $escala['status_escala']!=='Cancelada') {
-            $consultaRota=$this->db->prepare('SELECT * FROM rotas_mbescala WHERE id=? AND sigla_cd=?');
-            $consultaRota->execute([$escala['id_rota'],$this->cd]);
-            $rota=$consultaRota->fetch(PDO::FETCH_ASSOC);
+            $rota=$this->rotaDaViagem($escala);
             if ($rota && $rota['situacao']==='Ativa') {
                 $triagem=PlanejadorPernoiteV973::analisar($rota,$escala);
                 if (($escala['hora_saida_snapshot']??null)==='00:00:00') $condicional=PlanejadorPernoiteV973::analisar($rota,$escala,true);
@@ -48,9 +46,7 @@ final class JornadaRepositorio
 
     private function calcularAssistida(array $escala, array $entrada, bool $lock = false): array
     {
-        $q=$this->db->prepare('SELECT * FROM rotas_mbescala WHERE id=? AND sigla_cd=?'.($lock?' FOR UPDATE':''));
-        $q->execute([$escala['id_rota'],$this->cd]);
-        $rota=$q->fetch(PDO::FETCH_ASSOC);
+        $rota=$this->rotaDaViagem($escala,$lock);
         if (!$rota) throw new DomainException('Rota não encontrada neste CD.',404);
         return PlanejadorPernoiteV98::simular($rota,$escala,$entrada);
     }
@@ -62,7 +58,7 @@ final class JornadaRepositorio
         $hora = $destino['hora_saida_manual'] ?? $destino['hora_saida_snapshot'];
         $duracao = (float) ($destino['duracao_manual'] ?? $destino['duracao_snapshot_hs']);
         if ($destino['status_escala'] === 'Cancelada' || !$hora || $duracao <= 0) return null;
-        $malha = $this->malhaHash($destino['id_rota']);
+        $malha = $this->malhaHash($destino);
         if (!$malha) return null;
         if (!JornadaPernoite::exigePlano($destino['data_escala'], $hora, $duracao, $malha['pernoite'])) return null;
         $desde = (new DateTimeImmutable($destino['data_escala']))->modify('-56 days')->format('Y-m-d');
@@ -70,7 +66,7 @@ final class JornadaRepositorio
                 j.snapshot_alocacao, j.id_usuario, j.motivo, j.hash_requisicao, j.registrado_em
             FROM jornada_viagem_revisoes_mbescala j
             JOIN escalas_mbescala e ON e.id = j.id_escala
-            JOIN rotas_mbescala r ON r.id = e.id_rota
+            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE j.sigla_cd = ? AND r.sigla_cd = ? AND e.id_rota = ?
                 AND j.natureza = 'planejamento' AND e.data_escala >= ? AND e.data_escala < ?
                 AND MOD(DATEDIFF(?, e.data_escala), 7) = 0
@@ -85,11 +81,19 @@ final class JornadaRepositorio
 
     /** Hash conservador: qualquer mudança da rota invalida o reaproveitamento.
      * Cadastros externos exigem reconfirmação operacional na nova ocorrência. */
-    private function malhaHash(string $idRota): ?array
+    private function rotaDaViagem(array $escala, bool $lock=false): ?array
     {
-        $stmt = $this->db->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ?');
-        $stmt->execute([$idRota, $this->cd]);
-        $rota = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt=$this->db->prepare('SELECT * FROM malha_rota_viagem_mbescala WHERE escala_ref_v9811=? AND id=? AND sigla_cd=?'.($lock?' FOR UPDATE':''));
+        $stmt->execute([(int)$escala['id'],$escala['id_rota'],$this->cd]);
+        $rota=$stmt->fetch(PDO::FETCH_ASSOC);
+        if(!$rota)return null;
+        unset($rota['escala_ref_v9811']);
+        return $rota;
+    }
+
+    private function malhaHash(array $escala): ?array
+    {
+        $rota = $this->rotaDaViagem($escala);
         if (!$rota || $rota['situacao'] !== 'Ativa') return null;
         unset($rota['cor']); // Alteração puramente visual não invalida o plano.
         ksort($rota);
@@ -98,10 +102,10 @@ final class JornadaRepositorio
             'pernoite_explicito' => !empty($rota['is_pernoite'])];
     }
 
-    private function mesmaMalhaRegistrada(array $snapshot, string $idRota): bool
+    private function mesmaMalhaRegistrada(array $snapshot, array $escala): bool
     {
         // Preserva as revisões antigas; elas não são candidatas a reaproveitamento.
-        return empty($snapshot['malha_hash']) || $snapshot['malha_hash'] === ($this->malhaHash($idRota)['hash'] ?? null);
+        return empty($snapshot['malha_hash']) || $snapshot['malha_hash'] === ($this->malhaHash($escala)['hash'] ?? null);
     }
 
     /** Função pura para transportar somente repousos de uma proposta simples.
@@ -156,7 +160,7 @@ final class JornadaRepositorio
     {
         $hora = $escala['hora_saida_manual'] ?? $escala['hora_saida_snapshot'];
         $duracao = (float) ($escala['duracao_manual'] ?? $escala['duracao_snapshot_hs']);
-        $malha = $this->malhaHash($escala['id_rota']);
+        $malha = $this->malhaHash($escala);
         if (!JornadaPernoite::exigePlano($escala['data_escala'], $hora, $duracao, !empty($malha['pernoite_explicito']))) return null;
         $inicio = $hora ? JornadaPernoite::partidaOperacional($escala['data_escala'], $hora) : null;
         if (!$inicio || $duracao <= 0) return 'Programação sem partida ou duração válida.';
@@ -188,7 +192,7 @@ final class JornadaRepositorio
             if (!$linha || $linha['estado'] !== 'aprovada') return null;
             $revisao = $this->projetar($linha);
             return self::mesmaProgramacao($revisao['snapshot_alocacao'], $escala)
-                && $this->mesmaMalhaRegistrada($revisao['snapshot_alocacao'], $idRota)
+                && $this->mesmaMalhaRegistrada($revisao['snapshot_alocacao'], $escala)
                 && $revisao['avaliacao']['estado'] === 'limites_da_sequencia_revisados'
                 && $this->motivoPlanoAtual($escala, $revisao) === null ? $revisao : null;
         } catch (DomainException $e) {
@@ -290,7 +294,7 @@ final class JornadaRepositorio
             $estado = 'informada';
             $snapshot = $escala;
             if ($dados !== null && $natureza === 'planejamento') {
-                $malha = $this->malhaHash($escala['id_rota']);
+                $malha = $this->malhaHash($escala);
                 $snapshot['malha_hash'] = $malha['hash'] ?? null;
             }
             if ($dados !== null && $natureza === 'execucao') {
@@ -314,7 +318,7 @@ final class JornadaRepositorio
                 if ($natureza === 'planejamento' && !self::mesmaProgramacao($snapshot, $escala)) {
                     throw new DomainException('A programação mudou. Registre uma nova revisão do planejamento.', 409);
                 }
-                if ($natureza === 'planejamento' && !$this->mesmaMalhaRegistrada($snapshot, $escala['id_rota'])) {
+                if ($natureza === 'planejamento' && !$this->mesmaMalhaRegistrada($snapshot, $escala)) {
                     throw new DomainException('A malha mudou. Confira e registre uma nova proposta de repouso.', 409);
                 }
                 if ($natureza === 'planejamento' && ($impedimento = $this->motivoPlanoAtual($escala, $anterior)) !== null) {
@@ -369,7 +373,7 @@ final class JornadaRepositorio
         $sql = 'SELECT e.id, e.id_rota, e.data_escala, e.id_motorista, e.id_veiculo, e.id_ajudante,
                     e.hora_saida_manual, e.duracao_manual, e.atraso_minutos, e.status_escala,
                     e.hora_saida_snapshot, e.duracao_snapshot_hs, e.snapshot_origem
-                FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota
+                FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                 WHERE e.id = ? AND r.sigla_cd = ?' . ($lock ? ' FOR UPDATE' : '');
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$id, $this->cd]);

@@ -1,0 +1,68 @@
+PASS 50 novas / 546 itens do diagnóstico real
+PASS nova AC299M Entrega C
+PASS nova CP280M Entrega C
+PASS nova CP281M Entrega C
+PASS nova CP282M Entrega C
+PASS nova CP284M Entrega C
+PASS nova CP382M Entrega C
+PASS nova CP483M Entrega C
+PASS nova CP581M Entrega C
+PASS nova CP583M Entrega C
+PASS nova CP584M Entrega C
+PASS nova CP682M Entrega C
+PASS nova CP782M Entrega C
+PASS nova LT571M Entrega C
+PASS nova ON224M Entrega C
+PASS nova ON230M Entrega C
+PASS nova ON237M Entrega C
+PASS nova ON246M Entrega C
+PASS nova ON251M Entrega C
+PASS nova ON268M Entrega C
+PASS nova ON312M Entrega C
+PASS nova ON338M Entrega C
+PASS nova ON340M Entrega C
+PASS nova ON341M Entrega C
+PASS nova ON345M Entrega C
+PASS nova ON370M Entrega C
+PASS nova ON433M Entrega C
+PASS nova ON437M Entrega C
+PASS nova ON451M Entrega C
+PASS nova ON456M Entrega C
+PASS nova ON457M Entrega C
+PASS nova ON458M Entrega C
+PASS nova ON535M Entrega C
+PASS nova ON548M Entrega C
+PASS nova ON572M Entrega C
+PASS nova ON627M Entrega C
+PASS nova ON670M Entrega C
+PASS nova ON732M Entrega C
+PASS nova ON756M Entrega C
+PASS nova RP387M Entrega C
+PASS nova SP238M Entrega C
+PASS nova SP355M Entrega C
+PASS nova SP356M Entrega C
+PASS nova SP451M Entrega C
+PASS nova SP456M Entrega C
+PASS nova SP457M Entrega C
+PASS nova SP538M Entrega C
+PASS nova SP556M Entrega C
+PASS nova SP713M Entrega C
+PASS nova SP751M Entrega C
+PASS nova SP753M Entrega C
+PASS AC299M permanece pendente
+PASS CP280M tipo e dia sugeridos
+PASS terceirizada excluída
+PASS grupos existentes e ambiguidades preservados
+PASS política registrada no servidor
+PASS revisões de grupo, ID e dia inválidos recusadas
+PASS diagnóstico seguro 1146
+PASS diagnóstico seguro 1142
+PASS diagnóstico seguro 1054
+PASS diagnóstico seguro 1205
+PASS diagnóstico seguro 1213
+PASS diagnóstico seguro 1153
+PASS diagnóstico seguro 1062
+PASS diagnóstico seguro 2013
+PASS diagnóstico seguro 999
+{"novas_por_tipo":{"revisar":4,"TRUCK":39,"VUC":6,"CARRETA":1},"dias_sugeridos":42}
+66 verificações aprovadas.

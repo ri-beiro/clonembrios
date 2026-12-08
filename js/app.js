@@ -724,7 +724,7 @@ const app = {
             b.disabled = isLoading;
             b.innerHTML = isLoading
                 ? `<i class="fa-solid fa-spinner fa-spin"></i> ${text}`
-                : '<i class="fa-solid fa-file-excel"></i> Subir Cadastro';
+                : `<i class="fa-solid fa-file-excel"></i> ${escHtml(b.dataset.uploadLabel || 'Subir Cadastro')}`;
         });
         const previaMalha = document.querySelector('[data-action="preview-malha-v985"]');
         if (previaMalha) previaMalha.disabled = isLoading;
@@ -4056,28 +4056,11 @@ const app = {
         if (String(this.session.sigla_cd).toUpperCase() !== 'CDFT') {
             this.showToast('A prévia V98.5 foi preparada para o CDFT.', 'error'); return;
         }
-        if (!/\.(xlsx|xlsb)$/i.test(file.name) || file.size > 20 * 1024 * 1024) {
-            this.showToast('Use XLSX ou XLSB de até 20 MB.', 'error'); return;
+        if (!/\.(xlsx|xlsb)$/i.test(file.name)) {
+            this.showToast('Use um arquivo XLSX ou XLSB.', 'error'); return;
         }
-        this.setLoading(true, 'Lendo o Cadastro de Rotas...');
-        try {
-            const bytes = await file.arrayBuffer();
-            let wb;
-            try { wb = XLSX.read(new Uint8Array(bytes), {type:'array',cellDates:false}); }
-            catch (e) { throw new Error(/\.xlsb$/i.test(file.name)
-                ? 'A biblioteca instalada não lê este XLSB. Use a cópia XLSX de valores (sem recalcular ou mudar AG).'
-                : 'Não foi possível ler o XLSX.'); }
-            const name = wb.SheetNames.find(n => n.trim().toLowerCase() === 'cadastro de rotas');
-            if (!name || !wb.Sheets[name]) throw new Error('Aba Cadastro de rotas não encontrada.');
-            const sheet = wb.Sheets[name];
-            const limite = XLSX.utils.decode_range(sheet['!ref'] || 'A1:A1');
-            if (limite.e.r > 20000 || limite.e.c > 200) throw new Error('A aba ultrapassa os limites do diagnóstico (20.001 linhas e 201 colunas).');
-            const rows = XLSX.utils.sheet_to_json(sheet, {header:1,raw:true,defval:null,blankrows:true,range:0});
-            const parsed = MalhaV985.parse(rows, this.session.sigla_cd, !!wb.Workbook?.WBProps?.date1904);
-            this.setLoading(false);
-            await MalhaV985.mostrar(this, parsed);
-        } catch(e) { this.showToast(e.message || 'Não foi possível simular a nova malha.', 'error'); }
-        finally { this.setLoading(false); }
+        try { await MalhaV985.carregar(this, file); }
+        catch(e) { if (!document.getElementById('modal-malha-v985')?.open) this.showToast(e.message || 'Não foi possível simular a nova malha.', 'error'); }
     },
 
     async handleExcelUpload(event) {

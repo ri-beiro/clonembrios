@@ -1,0 +1,36 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/../api/services/MalhaV9811Service.php';
+require_once __DIR__.'/../api/controllers/RotasController.php';
+$n=0;function check9811(bool $v,string $m):void{global $n;if(!$v)throw new RuntimeException($m);$n++;echo "PASS $m\n";}
+$calc=new ReflectionMethod(RotasController::class,'calcularPlanosImportacao');$calcular=static fn($r,$c)=>$calc->invoke(null,[$r],$c)[$r['id']];
+$p=['sigla'=>'L1','data'=>'2026-12-14','hora'=>'08:00:00','endereco'=>'Rua A','categoria_veiculo'=>'MBR-TRU-FT','dia_entrega'=>'2F','caixas_previstas_original'=>100.5,'linha'=>3];
+$fonte=['diagnostico_malha_v985'=>true,'validar_apenas'=>true,'rotas'=>[['id'=>'R1','paradas'=>[$p]]]];
+$entrada=MalhaV985Service::preparar($fonte);$cache=['dados'=>['R1'=>['L1'=>['tempo_minutos'=>30,'distancia_km'=>20]]],'pendencias'=>[]];
+$cad=['situacao_cadastro'=>'Ativa','tipo_ativo'=>1,'tipo_loja_id'=>1,'regra_id'=>1,'unidade'=>'boxes_per_hour','caixas_por_hora'=>'120.000','tempo_por_caixa'=>null,'minutos_fixos'=>0,'tipo_nome'=>'Shopping','regra_versao'=>1,'versao_registro'=>1,'caixas_previstas'=>999];
+$d=MalhaV985Service::analisar($entrada,[],[],[],$cache,['L1'=>$cad],$calcular);
+$a=MalhaV9811Service::preparar($d,[],$cache['dados'],$calcular,$fonte);$r=$a['planos']['R1'];
+check9811(!$a['pendentes']&&$r['grupo_exigido']==='Entrega C'&&$r['dia_semana']==='Segunda-feira','nova rota coerente recebe grupo/dia');
+check9811($a['tipos']['R1']==='TRUCK','categoria direta');
+check9811($r['tempo_jornada_total_minutos']===131&&$r['horario_saida']==='07:20:00','formula antiga com offload');
+$pp=json_decode($r['paradas_json'],true)[0];check9811($pp['caixas_previstas']===101&&$pp['caixas_previstas_original']===100.5,'AG original e arredondada');
+$old=$r;$old['horario_saida']='06:00:00';$old['duracao_estimada_hs']=2.0;$old['grupo_exigido']='Carreteiros';$old['id']='R1';$old['sigla_cd']='CDFT';
+$d['itens'][0]['tipo']='alterada';$d['itens'][0]['pendencias']=['Escalas futuras vinculadas: exige vigência/replanejamento versionado.','Histórico ou canceladas vinculados: não sobrescrever a programação atual.'];
+$a=MalhaV9811Service::preparar($d,['R1'=>$old],$cache['dados'],$calcular,$fonte);check9811(!$a['pendentes']&&$a['planos']['R1']['grupo_exigido']==='Carreteiros','vinculo nao impede publicacao e grupo anterior preservado');
+$bad=$d;$bad['itens'][0]['minutos_propostos']=null;$b=MalhaV9811Service::preparar($bad,['R1'=>$old],$cache['dados'],$calcular,$fonte);check9811(isset($b['pendentes']['R1'])&&$b['planos']['R1']===['situacao'=>'Inativa'],'sem tempo nao usa cadastro antigo');
+$manual=$old;$manual['is_pernoite']=1;$manual['eh_pernoite_calculado']=0;$b=MalhaV9811Service::preparar($d,['R1'=>$manual],$cache['dados'],$calcular,$fonte);check9811($b['planos']['R1']['is_pernoite']===1,'pernoite manual preservado');
+$tz=new DateTimeZone('America/Sao_Paulo');$now=new DateTimeImmutable('2026-12-08 08:00:00',$tz);
+$e=['id'=>1,'id_rota'=>'R1','data_escala'=>'2026-12-14','status_escala'=>'Confirmada','hora_saida_manual'=>null,'duracao_manual'=>null,'hora_saida_snapshot'=>'06:00:00','duracao_snapshot_hs'=>2.0,'id_motorista'=>11,'id_veiculo'=>21];
+$past=array_replace($e,['id'=>2,'data_escala'=>'2026-12-07']);$pdf=array_replace($e,['id'=>3,'data_escala'=>'2026-12-21','confirmado_pdf'=>1]);$exec=array_replace($e,['id'=>4,'data_escala'=>'2026-12-28','tem_execucao'=>1]);$extra=array_replace($e,['id'=>5,'data_escala'=>'2027-01-04','status_escala'=>'Extra Pendente']);
+$other=array_replace($e,['id'=>6,'id_rota'=>'OTHER']);
+$new=$r;$a['planos']['R2']=$new;
+$v=MalhaV9811Service::impactoViagens($a,['R1'=>$old],[$e,$past,$pdf,$exec,$extra,$other],'2026-12-08',$now,120);
+check9811(count($v['acoes'])===1&&$v['acoes'][1]['acao']==='replanejar','confirmada futura replanejavel');
+check9811(array_keys($v['protegidas'])===[2,3,4,5],'historico PDF execucao e extra protegidos');
+check9811(!isset($v['acoes'][6]),'rota nao afetada preservada');
+check9811(count(array_filter($v['novas'],fn($x)=>$x['rota']==='R2'))===3,'nova rota nos dias regulares ja gerados');
+$b=['planos'=>['R1'=>['situacao'=>'Inativa']],'pendentes'=>[]];$v=MalhaV9811Service::impactoViagens($b,['R1'=>$old],[$e,$past],'2026-12-08',$now,120);check9811($v['acoes'][1]['acao']==='cancelar'&&isset($v['protegidas'][2]),'inativacao cancela previsao nao historico');
+$dup=array_replace($e,['id'=>7]);$v=MalhaV9811Service::impactoViagens($a,['R1'=>$old],[$e,$dup],'2026-12-08',$now,120);check9811(count($v['duplicadas'])===1,'duplicidade sinalizada');
+$started=array_replace($e,['data_escala'=>'2026-12-08','hora_saida_snapshot'=>'09:00:00']);check9811(MalhaV9811Service::protegida($started,$old,$now,'2026-12-08',120)==='Partida ou preparação iniciada','preparacao iniciada protegida');
+check9811(MalhaV9811Service::protegida($e,$old,$now,'2026-12-15',120)!==null,'antes da vigencia protegido');
+echo "$n verificações aprovadas.\n";

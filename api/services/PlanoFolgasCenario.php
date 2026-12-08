@@ -564,7 +564,7 @@ final class PlanoFolgasCenario
         $ocupacoes = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_veiculo,e.id_ajudante,
                 r.sigla_cd,m.id AS motorista_cd,v.sigla_cd AS cd_veiculo,a.id AS ajudante_cd,
                 $inicioSql AS inicio, $cargaSql AS inicio_frota, $fimSql AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            FROM escalas_mbescala e LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
@@ -592,7 +592,7 @@ final class PlanoFolgasCenario
             $escExtras = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,? AS id_motorista,e.id_veiculo,e.id_ajudante,
                     r.sigla_cd,NULL AS motorista_cd,v.sigla_cd AS cd_veiculo,NULL AS ajudante_cd,
                     $inicioSql AS inicio, $cargaSql AS inicio_frota, $fimSql AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-                FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+                FROM escalas_mbescala e LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                 LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
                 LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
                 LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
@@ -646,7 +646,7 @@ final class PlanoFolgasCenario
         $ocupacoes = $this->ler("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_veiculo,e.id_ajudante,
                 r.sigla_cd,m.id AS motorista_cd,v.sigla_cd AS cd_veiculo,a.id AS ajudante_cd,
                 $inicio AS inicio, $carga AS inicio_frota, $fim AS fim, " . OcupacaoVeiculo::duracaoSql() . " AS duracao
-            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            FROM escalas_mbescala e LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd

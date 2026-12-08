@@ -87,7 +87,7 @@ final class TreinamentosController {
             JOIN motoristas_mbescala t ON t.id=a.id_treinando AND t.sigla_cd=a.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=a.id_titular AND m.sigla_cd=a.sigla_cd
             LEFT JOIN escalas_mbescala e ON e.id=a.id_escala
-            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=a.sigla_cd
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=a.sigla_cd
             WHERE a.sigla_cd=? AND a.data BETWEEN ? AND ? ORDER BY a.data, t.nome, a.id");
         $q->execute([$this->sigla_cd, $de->format('Y-m-d'), $ate->format('Y-m-d')]);
         $items = $q->fetchAll(PDO::FETCH_ASSOC);
@@ -160,7 +160,7 @@ final class TreinamentosController {
                 $q = $this->conn->prepare("SELECT r.is_pernoite, r.grupo_exigido, r.is_restrito, COALESCE(e.atraso_minutos,0) AS atraso,
                         COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida) AS hora_saida,
                         COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao
-                    FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                    FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
                     WHERE e.id=? AND e.id_motorista=? AND e.data_escala=?
                       AND e.status_escala NOT IN ('Cancelada','Extra Pendente') FOR UPDATE");
                 $q->execute([$this->sigla_cd, $idEscala, $titular, $de->format('Y-m-d')]);

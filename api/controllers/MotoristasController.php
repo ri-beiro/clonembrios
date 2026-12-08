@@ -84,7 +84,7 @@ class MotoristasController {
                 if (!empty($data['id']) && in_array($data['grupo'], ['Treinamento Carreta','Treinamento Truck'], true)) {
                     $chk = $this->conn->prepare("SELECT COUNT(*) FROM escalas_mbescala e
                         JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
-                        JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                        JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
                         WHERE e.id_motorista=? AND e.data_escala >= CURDATE() AND e.status_escala NOT IN ('Cancelada','Extra Pendente')");
                     $chk->execute([$this->sigla_cd, $this->sigla_cd, (int)$data['id']]);
                     if ((int)$chk->fetchColumn() > 0) {
@@ -112,7 +112,7 @@ class MotoristasController {
                             // já atribuída incompatível com o novo grupo/subgrupo.
                             $future = $this->conn->prepare("SELECT r.grupo_exigido, r.is_restrito
                                 FROM escalas_mbescala e
-                                JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                                JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
                                 WHERE e.id_motorista=? AND e.data_escala>=CURDATE()
                                   AND e.status_escala NOT IN ('Cancelada','Extra Pendente')
                                 FOR UPDATE");

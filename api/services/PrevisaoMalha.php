@@ -219,7 +219,7 @@ final class PrevisaoMalha
                 WHEN e.hora_saida_snapshot IS NOT NULL AND e.duracao_snapshot_hs IS NOT NULL THEN e.snapshot_origem
                 ELSE 'malha_atual' END AS origem_planejamento,
             m.id AS motorista_cd, v.id AS veiculo_cd, a.id AS ajudante_cd, r.is_restrito, r.is_pernoite, e.id_ajudante, {$medida} AS medicao
-            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id = e.id_rota AND r.sigla_cd = ?
+            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd = ?
             LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista AND m.sigla_cd = r.sigla_cd
             LEFT JOIN veiculos_mbescala v ON v.id = e.id_veiculo AND v.sigla_cd = r.sigla_cd
             LEFT JOIN ajudantes_mbescala a ON a.id = e.id_ajudante AND a.sigla_cd = r.sigla_cd

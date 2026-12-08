@@ -1,0 +1,6 @@
+# V98.14 — Diagnóstico da conversão MySQL 1292
+Base: V98.13. Alteração somente no serviço de publicação. Sem DDL, sem migrations, sem novas tabelas, sem mudança de gatilhos, SQL de negócio, cálculos ou regras de transação. As tabelas de preparação, publicação, fila e snapshot já existentes são permanentes.
+
+Instalar no ambiente de teste, conferir estado da revisão (não ativada, publicação inexistente, trava livre, fila vazia), reanalisar impacto e executar uma única tentativa autorizada. Caso a operação falhe com 1292 nas instruções do serviço, a mensagem informa a etapa, tipo de conversão e, quando reconhecidos, campo e linha SQL. Não expõe SQL, valores livres ou credenciais. Erros 1292 fora deste serviço podem continuar genéricos. O erro provoca rollback pelo mesmo mecanismo transacional existente. Se a operação conseguir gravar, a publicação é real, não uma simulação. Não executar em produção antes da homologação. Não limpar dados nem desativar gatilhos.
+
+Testes locais: 11 verificações de diagnóstico (PDO simulado), 15 de replanejamento, 17 de preparação, 24 de snapshot, 7 de transações simuladas e 14 de revisão; sintaxe PHP. Sem teste MySQL real. A causa exata do 1292 continua indeterminada.

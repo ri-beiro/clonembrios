@@ -64,6 +64,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
+    <link rel="stylesheet" href="css/malha-v9810.css?v=98.10">
     <?php if ($adminUsuariosAtivo): ?>
     <link rel="stylesheet" href="css/sistema-acessos.css">
     <?php else: ?>
@@ -567,16 +568,17 @@ window.fetch = function(resource, config = {}) {
                     <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Definição dos trechos e grupamento</p>
                 </div>
                 <div class="actions" style="display:flex; gap:8px;">
-                    <input type="file" id="upload-rotas" style="display:none" accept=".xlsx, .xls" onchange="app.handleExcelUpload(event)">
-                    <button class="btn btn-secondary admin-only" data-action="upload-btn" onclick="document.getElementById('upload-rotas').click()" style="background:var(--status-green);border-color:var(--status-green);color:white">
-                        <i class="fa-solid fa-file-excel"></i> Subir Cadastro
-                    </button>
                     <?php if (getSigla() === 'CDFT'): ?>
                     <input type="file" id="upload-malha-v985" style="display:none" accept=".xlsx,.xlsb" onchange="app.handleNovaMalhaV985(event)">
-                    <button class="btn btn-secondary admin-only" data-action="preview-malha-v985" onclick="document.getElementById('upload-malha-v985').click()">
-                        <i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Prévia nova malha
+                    <button class="btn btn-secondary admin-only" data-action="preview-malha-v985" onclick="document.getElementById('upload-malha-v985').click()" style="background:var(--status-green);border-color:var(--status-green);color:white">
+                        <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Subir Cadastro
                     </button>
+                    <button class="btn btn-secondary admin-only" type="button" onclick="MalhaV985.consultar(app).catch(e=>app.showToast(e.message,'error'))">Consultar revisões</button>
                     <?php endif; ?>
+                    <input type="file" id="upload-rotas" style="display:none" accept=".xlsx, .xls" onchange="app.handleExcelUpload(event)">
+                    <button class="btn btn-secondary admin-only" data-action="upload-btn" data-upload-label="<?= getSigla() === 'CDFT' ? 'Importador legado' : 'Subir Cadastro' ?>" onclick="document.getElementById('upload-rotas').click()" <?php if (getSigla() !== 'CDFT'): ?>style="background:var(--status-green);border-color:var(--status-green);color:white"<?php endif; ?>>
+                        <i class="fa-solid fa-file-excel"></i> <?= getSigla() === 'CDFT' ? 'Importador legado' : 'Subir Cadastro' ?>
+                    </button>
                     <button class="btn btn-primary admin-only" onclick="app.abrirModalRota()">
                         <i class="fa-solid fa-plus"></i> Nova Rota
                     </button>
@@ -2276,21 +2278,46 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <?php if (in_array('view-rotas', $rotasPermitidas, true)): ?>
-<dialog id="modal-malha-v985" class="mb-publicacoes" aria-labelledby="malha-v985-titulo" style="width:min(1380px,calc(100vw - 24px));max-height:90vh;margin:auto;overflow:auto">
-    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.5</h3><p>Diagnóstico somente leitura · nenhuma alteração na programação ou no offload.</p></div></header>
+<dialog id="modal-malha-v985" class="mb-publicacoes" aria-labelledby="malha-v985-titulo" style="width:min(1380px,calc(100vw - 24px));margin:auto">
+    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.16</h3><p>Diagnóstico, publicação operacional e replanejamento por lotes.</p></div></header>
     <p data-malha-status role="status" aria-live="polite"></p>
-    <p data-malha-resumo style="margin:14px 0;font-weight:600"></p>
+    <div data-malha-processamento>
+        <p data-malha-arquivo style="overflow-wrap:anywhere"></p>
+        <progress data-malha-progresso max="5" value="0" aria-label="Etapas do diagnóstico" style="width:100%;height:14px;margin:12px 0;accent-color:#BEF91B"></progress>
+        <p data-malha-etapa></p><p data-malha-tempo></p>
+        <details><summary>Histórico das etapas</summary><ol data-malha-historico></ol></details>
+    </div>
+    <div data-malha-resultados hidden>
+    <p data-malha-resumo style="font-weight:600"></p>
+    <div data-malha-abas role="group" aria-label="Seções da nova malha">
+        <button type="button" class="btn btn-secondary" data-malha-aba-relatorio aria-pressed="true">Diagnóstico de rotas</button>
+        <button type="button" class="btn btn-secondary" data-malha-aba-revisao aria-pressed="false">Publicar / consultar revisões</button>
+    </div>
+    <section data-malha-painel-relatorio>
     <p style="color:var(--text-muted)">CXS simuladas pela coluna AG, arredondadas ao inteiro mais próximo (original no relatório). Dias da primeira e última chegada não definem automaticamente a recorrência. Valores propostos não autorizam a alocação.</p>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center">
         <label for="malha-v985-busca">Buscar</label><input id="malha-v985-busca" data-malha-busca class="input-modern" type="search" placeholder="Rota ou motivo">
         <label for="malha-v985-filtro">Filtrar</label><select id="malha-v985-filtro" data-malha-filtro class="input-modern"><option value="todas">Todas</option><option value="pendencias">Com pendências</option><option value="ausentes">Ausentes da planilha</option></select>
     </div>
-    <div class="table-container" style="max-height:52vh;overflow:auto"><table class="modern-table"><thead><tr><th>Rota</th><th>Situação da análise</th><th>Categoria</th><th>Dia atual</th><th>Chegada: primeiro → último dia</th><th>Min. atuais</th><th>Min. simulados</th><th>Vínculos de escala</th><th>Revisão</th></tr></thead><tbody></tbody></table></div>
-    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button type="button" class="btn btn-secondary" data-malha-download disabled>Baixar diagnóstico JSON</button><form method="dialog"><button class="btn btn-primary" type="submit">Fechar</button></form></div>
+    <div class="table-container" data-malha-tabela><table class="modern-table"><thead><tr><th>Rota</th><th>Situação da análise</th><th>Categoria / tipo previsto</th><th>Dia atual</th><th>Chegada: primeiro → último dia</th><th>Min. atuais</th><th>Min. simulados</th><th>Vínculos de escala</th><th style="min-width:260px">Revisão</th></tr></thead><tbody></tbody></table></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn btn-secondary" data-malha-anterior>Anterior</button><span data-malha-pagina role="status"></span><button type="button" class="btn btn-secondary" data-malha-proxima>Próxima</button></div>
+    </section>
+    <section data-malha-revisao hidden>
+        <div data-malha-formulario><h4>Publicar nova malha</h4><p>Ao clicar em Publicar e reescalar, o sistema registra a revisão, calcula o impacto, substitui o cadastro e revalida as viagens futuras já escaladas. Rotas ausentes ou com dados insuficientes podem ser inativadas e suas previsões canceladas. Viagens protegidas e folgas são preservadas.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><label>Vigência <input type="date" data-malha-vigencia class="input-modern"></label><label>Motivo <input type="text" data-malha-motivo maxlength="200" class="input-modern" placeholder="Motivo da atualização"></label></div>
+        <details><summary>Revisar dia das rotas novas (grupo Entrega C)</summary><div data-malha-novas style="max-height:240px;overflow:auto"></div></details>
+        <p>Na publicação: malha completa do CDFT; CXS da AG arredondadas ao inteiro mais próximo, com original preservado. Grupo das novas rotas: Entrega C. Novas rotas com tipo direto aprovado habilitam placas na publicação; vínculos anteriores permanecem.</p>
+        <button type="button" class="btn btn-primary" data-malha-registrar disabled>Publicar e reescalar</button></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn btn-secondary" data-malha-listar>Consultar revisões</button></div>
+        <div data-malha-revisao-processando hidden><progress aria-label="Operação de revisão em andamento" style="width:100%;height:14px;accent-color:#BEF91B"></progress><p data-malha-revisao-tempo></p></div>
+        <p data-malha-revisao-status role="status" aria-live="polite"></p><div data-malha-revisoes-lista></div>
+    </section>
+    </div>
+    <div data-malha-rodape><button type="button" class="btn btn-secondary" data-malha-download disabled>Baixar diagnóstico JSON</button><form method="dialog"><button class="btn btn-primary" type="submit" data-malha-fechar>Fechar</button></form></div>
 </dialog>
 <?php endif; ?>
-<script src="js/malha-v985.js?v=98.5"></script>
-<script src="js/app.js?v=98.5-malha"></script>
+<script src="js/malha-v985.js?v=98.16"></script>
+<script src="js/app.js?v=98.10-malha-hf1"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=13"></script>
 <?php endif; ?>

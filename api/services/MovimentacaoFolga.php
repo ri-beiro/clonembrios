@@ -165,7 +165,7 @@ final class MovimentacaoFolga
         $primeiroDia = $inicio->format('Y-m-d');
         $ultimoDia = $fim->setTimestamp($fim->getTimestamp() - 1)->format('Y-m-d');
         $stmt = $this->db->prepare("SELECT e.id,e.id_rota,e.data_escala,r.sigla_cd,$inicioSql AS inicio,$fimSql AS fim
-            FROM escalas_mbescala e LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            FROM escalas_mbescala e LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id

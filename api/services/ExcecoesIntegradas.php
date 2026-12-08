@@ -208,7 +208,7 @@ final class ExcecoesIntegradas
                 r.is_pernoite,r.is_restrito,r.grupo_exigido,r.situacao,
                 m.nome AS nome_motorista,v.placa AS nome_veiculo,a.identificacao AS nome_ajudante,
                 t.tempo_carregamento_minutos AS tempo_carregamento_atual,ar.id AS registro_atraso
-            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd

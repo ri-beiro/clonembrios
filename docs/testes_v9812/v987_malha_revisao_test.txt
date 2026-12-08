@@ -1,0 +1,16 @@
+PASS nova rota não assume dia ou grupo
+PASS nova rota revisada e calculada apta sem vínculo de veículo
+PASS ida 40 + offload 51 + volta 40, sem TomTom
+PASS AG original e arredondada preservadas, sem fallback
+PASS viagem futura impede ativação
+PASS histórico impede alteração
+PASS duração ausente bloqueia
+PASS categoria ambígua não é ignorada
+PASS colisão entre CDs bloqueia
+PASS ausente inativa sem apagar
+PASS hash canônico
+PASS hash detecta alteração
+PASS datas inválidas ou retroativas recusadas
+PASS decisão de rota inexistente recusada
+PASS diagnóstico real: 544 rotas bloqueadas, nenhuma publicação parcial
+15 verificações aprovadas.

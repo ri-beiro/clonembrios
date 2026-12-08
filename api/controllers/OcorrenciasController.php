@@ -452,7 +452,7 @@ class OcorrenciasController {
                 $fimOperacional AS fim_operacional, a.id AS id_atraso, COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_programada
             FROM escalas_mbescala e
             JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
-            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo
             LEFT JOIN atrasos_mbescala a ON a.id_escala=e.id

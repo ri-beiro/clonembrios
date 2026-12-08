@@ -1,0 +1,14 @@
+PASS três viagens gravadas em transação única
+PASS pré-filtro evita placas ocupadas e próxima viagem enxerga gravação anterior
+PASS contagem inicial e recibo associados ao pedido
+PASS pedido já gravado não escreve novamente
+PASS falha na segunda atribuição reverte todo lote
+PASS falha no recibo reverte gravações
+PASS limites, identidade e pedido inválidos recusados
+PASS trava ocupada impede transação
+PASS permissão admin propor+confirmar
+PASS permissão admin confirmar
+PASS permissão admin propor
+PASS permissão view propor+confirmar
+PASS permissão operador propor+confirmar
+PASS janela agrupada cruza meia-noite e usa sobreposição estrita

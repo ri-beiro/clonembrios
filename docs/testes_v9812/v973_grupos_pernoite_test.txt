@@ -1,0 +1,39 @@
+PASS Flex comum: Carreteiros
+PASS Flex comum: Entrega C
+PASS Flex comum: Restrito
+PASS Flex comum: Restrito Entrega C
+PASS Flex comum: Transferencia
+PASS Flex comum: Treinamento Carreta
+PASS Flex comum: Treinamento Truck
+PASS Flex comum: Gerente
+PASS Flex restrita: Carreteiros
+PASS Flex restrita: Entrega C
+PASS Flex restrita: Restrito
+PASS Flex restrita: Restrito Entrega C
+PASS Flex restrita: Transferencia
+PASS Flex restrita: Treinamento Carreta
+PASS Flex exige F05 na restrita
+PASS Grupo adicional permitido sem treinamento
+PASS Transferencia exclusiva mesmo com adicional
+PASS Treinamento bloqueado mesmo com adicional
+PASS Normaliza ordem explícita
+PASS Terceiro continua inativo
+PASS Whitelist aceita combinação oficial
+PASS Whitelist rejeita mistura com terceiro
+PASS Cadeia candidata encontrada
+PASS Repouso nunca comprovado pela triagem
+PASS Data recorrente e orçamento sem inventar trecho
+PASS 11h01 exatas sem espaço de deslocamento não bastam
+PASS Não usa offload legado
+PASS Não usa CXS zero
+PASS Snapshot divergente bloqueado
+PASS Override manual bloqueado
+PASS Atraso bloqueado
+PASS Cadeia de duas janelas para viagem longa
+PASS Janela tardia não resolve jornada inicial
+PASS Conflito entre descargas bloqueado
+PASS Não desloca malha quando ida diverge
+PASS Rota comum não exige plano
+PASS Escala sem snapshot não recebe sugestão
+PASS Capacidade sem dupla contagem
+38 testes; 0 falhas.

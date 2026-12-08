@@ -37,7 +37,7 @@ final class St986 extends PDOStatement {
     public function fetch(int $mode=PDO::FETCH_DEFAULT,int $cursorOrientation=PDO::FETCH_ORI_NEXT,int $cursorOffset=0): mixed {return $this->escala((int)$this->args[1]);}
     public function fetchAll(int $mode=PDO::FETCH_DEFAULT,mixed ...$args): array {
         if(str_contains($this->sql,'ORDER BY e.data_escala'))return array_map(fn($i)=>$this->escala($i),array_values(array_diff([1,2,3],array_keys($this->db->writes))));
-        if(str_contains($this->sql,'FROM veiculo_rotas_MBEscala'))return array_map(fn($i)=>['id'=>$i,'placa'=>'TEST'.$i,'status'=>'Disponivel','tempo_carregamento_minutos'=>120,'tempo_setup_minutos'=>60,'prioridade'=>'Primaria'],[1,2,3,4]);
+        if(str_contains($this->sql,'FROM veiculo_rotas_mbescala'))return array_map(fn($i)=>['id'=>$i,'placa'=>'TEST'.$i,'status'=>'Disponivel','tempo_carregamento_minutos'=>120,'tempo_setup_minutos'=>60,'prioridade'=>'Primaria'],[1,2,3,4]);
         if(str_contains($this->sql,'SELECT p.id_veiculo'))return [1];
         if(str_contains($this->sql,'SELECT e.id_veiculo'))return array_values($this->db->writes);
         throw new RuntimeException('fetchAll: '.$this->sql);

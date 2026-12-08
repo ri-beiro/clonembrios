@@ -209,23 +209,16 @@ class RotasController {
         return $data;
     }
 
-    /** V98.5: diagnostico da nova estrutura, isolado da rotina de publicacao. */
-    private function diagnosticoMalhaV985(array $data): void {
-        if ($this->sigla_cd !== 'CDFT' || $this->perfil !== 'admin') {
-            http_response_code(403);
-            echo json_encode(['status'=>'erro','msg'=>'Diagnóstico V98.5 disponível apenas para administração do CDFT.']);
-            return;
-        }
-        require_once __DIR__ . '/../services/MalhaV985Service.php';
-        try {
-            $entrada = MalhaV985Service::preparar($data);
-            // Mesma estratégia de snapshot de leitura utilizada em PlanoVersoesRepositorio.
-            $this->conn->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-            $this->conn->beginTransaction();
+    /** Mesmo cálculo para diagnóstico, revisão e ativação. Sem chamadas externas. */
+    private function carregarFontesMalha(array $entrada, bool $travar): array {
             $rotas = array_values(array_map(static fn($item) => $item['rota'], $entrada));
-            $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id');
+            $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id' . ($travar ? ' FOR UPDATE' : ''));
             $stmt->execute([$this->sigla_cd]);
             $atuais = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+            if ($travar) {
+                $lock = $this->conn->prepare("SELECT e.id FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota WHERE r.sigla_cd=? FOR UPDATE");
+                $lock->execute([$this->sigla_cd]); $lock->fetchAll(PDO::FETCH_COLUMN);
+            }
             $stmt = $this->conn->prepare("SELECT e.id_rota,
                 SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' THEN 1 ELSE 0 END) AS futuras,
                 SUM(CASE WHEN e.data_escala >= CURDATE() AND e.status_escala <> 'Cancelada' THEN 0 ELSE 1 END) AS historico,
@@ -245,16 +238,22 @@ class RotasController {
             $stmt->execute([$this->sigla_cd]);
             $frota = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id_rota');
             // A origem permanece AG. Nenhum UPDATE, INSERT, DELETE, API externa ou alteracao de escala.
-            $cache = (new DeslocamentoLocalService($this->conn))->consultarRotas($this->sigla_cd, $rotas);
-            $cadastros = OffloadImportacaoService::carregarCadastro($this->conn, $this->sigla_cd, $rotas);
-            $resultado = MalhaV985Service::analisar($entrada, $atuais, $vinculos, $frota, $cache, $cadastros,
-                static fn($rota,$dados) => self::calcularPlanosImportacao([$rota],$dados)[$rota['id']]);
-            // Codigo global de rota: sinalizar colisao sem expor dados do outro CD.
+            $cache = (new DeslocamentoLocalService($this->conn))->consultarRotas($this->sigla_cd, $rotas, $travar);
+            $cadastros = OffloadImportacaoService::carregarCadastro($this->conn, $this->sigla_cd, $rotas, $travar);
+            // Colisões globais são verificadas novamente antes da publicação.
             $ids = array_keys($entrada);
             $stmt = $this->conn->prepare('SELECT id FROM rotas_mbescala WHERE sigla_cd<>? AND id IN ('
-                . implode(',',array_fill(0,count($ids),'?')) . ')');
+                . implode(',',array_fill(0,count($ids),'?')) . ')' . ($travar ? ' FOR UPDATE' : ''));
             $stmt->execute(array_merge([$this->sigla_cd],$ids));
             $outros = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN),true);
+            return [$atuais,$vinculos,$frota,$cache,$cadastros,$outros];
+    }
+
+    private function montarDiagnosticoMalha(array $entrada, bool $travar): array {
+            $fontes=$this->carregarFontesMalha($entrada,$travar);
+            [$atuais,$vinculos,$frota,$cache,$cadastros,$outros]=$fontes;
+            $resultado = MalhaV985Service::analisar($entrada, $atuais, $vinculos, $frota, $cache, $cadastros,
+                static fn($rota,$dados) => self::calcularPlanosImportacao([$rota],$dados)[$rota['id']]);
             foreach ($resultado['itens'] as &$item) {
                 if (isset($outros[$item['id']])) {
                     if (!$item['pendencias']) $resultado['resumo']['com_impedimentos']++;
@@ -262,6 +261,106 @@ class RotasController {
                 }
             }
             unset($item);
+        $resultado['hash_fontes_calculo'] = MalhaV987Service::hash([$cache,$cadastros]);
+        return [$resultado,$atuais,$cache,MalhaV987Service::hash($fontes)];
+    }
+
+    private function malhaV987(string $acao): void {
+        if ($this->sigla_cd !== 'CDFT' || $this->perfil !== 'admin') {
+            http_response_code(403); echo json_encode(['status'=>'erro','msg'=>'Operação exclusiva da administração CDFT.']); return;
+        }
+        require_once __DIR__ . '/../services/MalhaV987Service.php';
+        require_once __DIR__ . '/../services/MalhaV9811Service.php';
+        try {
+            $svc = new MalhaV987Service($this->conn,$this->sigla_cd);
+            $operacional=new MalhaV9811Service($this->conn,$this->sigla_cd);
+            if ($acao === 'malha_v987_listar') { echo MalhaV987Service::json(['status'=>'sucesso','revisoes'=>$svc->listar()]); return; }
+            if ($acao === 'malha_v987_backup') { $id=filter_var($_GET['id']??null,FILTER_VALIDATE_INT); if(!$id)throw new InvalidArgumentException('Revisão inválida.'); echo MalhaV987Service::json(['status'=>'sucesso','backup'=>$svc->obter($id)]);return; }
+            $raw=file_get_contents('php://input',false,null,0,5*1024*1024+1);
+            if($raw===false||strlen($raw)>5*1024*1024)throw new InvalidArgumentException('Limite de 5 MB excedido.');
+            $dados=json_decode($raw,true,512,JSON_THROW_ON_ERROR);
+            $ator = (int)($_SESSION['user_id'] ?? 0);
+            if (!is_array($dados) || ($dados['confirmar']??null)!==true || $ator<1) throw new InvalidArgumentException('Confirmação explícita e usuário válido são obrigatórios.');
+            // A consulta de estado não espera a sessão PHP nem a trava de planejamento.
+            if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+            if($acao==='malha_v987_ativar'&&($dados['etapa']??null)==='estado'){
+                if(!is_int($dados['id']??null)||$dados['id']<1)throw new InvalidArgumentException('ID de revisão inválido.');
+                $this->conn->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+                $this->conn->beginTransaction();
+                try{$estado=$operacional->estadoIndependente($dados['id']);$this->conn->commit();}
+                catch(Throwable $e){if($this->conn->inTransaction())$this->conn->rollBack();throw $e;}
+                echo MalhaV987Service::json($estado);return;
+            }
+            $resultado = $svc->serializar(function() use($svc,$operacional,$dados,$acao,$ator) {
+                $rev = null;
+                if ($acao==='malha_v987_ativar') {
+                    if(!is_int($dados['id']??null))throw new InvalidArgumentException('ID de revisão inválido.');
+                    $etapa=$dados['etapa']??'impacto';
+                    $rev=$svc->obter($dados['id'],true,$etapa==='lote');
+                    if(!in_array($etapa,['impacto','publicar','estado','lote','preparar_lote'],true))throw new InvalidArgumentException('Etapa inválida.');
+                    if($etapa==='estado'||$rev['ativado_em']!==null){
+                        if($etapa==='lote'&&$rev['ativado_em']!==null)return $operacional->lote((int)$rev['id'],$dados['limite']??3);
+                        $estado=$operacional->estado((int)$rev['id']);
+                        if($rev['ativado_em']!==null&&!$estado['ativada'])return ['status'=>'sucesso','ativada'=>true,'concluido'=>true,'legado'=>true,'revisao'=>(int)$rev['id']];
+                        return $estado;
+                    }
+                    if($etapa==='lote')throw new InvalidArgumentException('Publique a malha antes de replanejar.');
+                    $fonte=json_decode($rev['fonte'],true,512,JSON_THROW_ON_ERROR);
+                    if(!hash_equals($rev['hash_fonte'],MalhaV987Service::hash($fonte)))throw new RuntimeException('Fonte da revisão inconsistente.');
+                    if($etapa==='preparar_lote')return $operacional->prepararLote($rev,(string)($dados['hash']??''));
+                    if($etapa==='publicar'){
+                        $entrada=MalhaV985Service::preparar($fonte);
+                        $fontes=$this->carregarFontesMalha($entrada,true);
+                        return $operacional->publicarPreparada($rev,$fontes[0],MalhaV987Service::hash($fontes),$ator,(string)($dados['hash']??''));
+                    }
+
+                } else {
+                    if(($dados['malha_completa']??null)!==true||($dados['aceitar_arredondamento']??null)!==true)throw new InvalidArgumentException('Confirme a abrangência da malha e o critério de CXS.');
+                    $fonte=$dados['fonte']??null;
+                    if(!is_array($fonte))throw new InvalidArgumentException('Fonte da planilha obrigatória.');
+                }
+                $entrada=MalhaV985Service::preparar($fonte);
+                [$d,$atuais,$cache,$hashFontes]=$this->montarDiagnosticoMalha($entrada,true);
+                if(!$rev)$fonte=MalhaV987Service::normalizarFonteNova($fonte,$d);
+                if($rev){
+                    $impacto=$operacional->impacto($rev,$d,$atuais,$cache['dados'],static fn($r,$c)=>self::calcularPlanosImportacao([$r],$c)[$r['id']],$fonte);
+                    return $operacional->registrarPreparacao($rev,$impacto,$hashFontes);
+                }
+                $p=MalhaV987Service::prepararAtivacao($d,$atuais,$cache['dados'],static fn($r,$c)=>self::calcularPlanosImportacao([$r],$c)[$r['id']],$fonte['revisoes_rotas']??[]);
+                return $svc->registrar($fonte,$d,$atuais,$p,(string)($dados['vigencia']??''),(string)($dados['motivo']??''),$ator,(string)($dados['token']??''));
+            });
+            if(($resultado['status']??null)==='bloqueado')http_response_code(409);
+            echo MalhaV987Service::json($resultado);
+        } catch (InvalidArgumentException|JsonException $e) {
+            http_response_code(422);echo json_encode(['status'=>'erro','msg'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);
+        } catch (PDOException $e) {
+            error_log('[MBEscala/V989] banco: '.$e->getCode().' / '.(int)($e->errorInfo[1]??0));http_response_code(503);echo json_encode(MalhaV987Service::diagnosticarPDO($e),JSON_UNESCAPED_UNICODE);
+        } catch (RuntimeException $e) {
+            http_response_code(409);echo json_encode(['status'=>'erro','msg'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);
+        } catch (Throwable $e) {
+            error_log('[MBEscala/V987] '.get_class($e));http_response_code(500);echo json_encode(['status'=>'erro','msg'=>'Operação interrompida. Consulte as revisões antes de repetir.']);
+        }
+    }
+
+    /** V98.5: diagnostico da nova estrutura, isolado da rotina de publicacao. */
+    private function diagnosticoMalhaV985(array $data): void {
+        if ($this->sigla_cd !== 'CDFT' || $this->perfil !== 'admin') {
+            http_response_code(403);
+            echo json_encode(['status'=>'erro','msg'=>'Diagnóstico V98.5 disponível apenas para administração do CDFT.']);
+            return;
+        }
+        require_once __DIR__ . '/../services/MalhaV987Service.php';
+        try {
+            $entrada = MalhaV985Service::preparar($data);
+            // Mesma estratégia de snapshot de leitura utilizada em PlanoVersoesRepositorio.
+            $this->conn->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $this->conn->beginTransaction();
+            [$resultado,$atuais,$cache] = $this->montarDiagnosticoMalha($entrada, false);
+            require_once __DIR__ . '/../services/MalhaV987Service.php';
+            $resultado['token_revisao'] = MalhaV987Service::hash([$resultado,$atuais]);
+            // Metadados de apresentacao fora do token legado: nao invalidam revisoes anteriores.
+            $resultado['propostas_cadastro'] = MalhaV987Service::propostasCadastro($resultado);
+            $resultado['data_banco'] = (string)$this->conn->query('SELECT CURDATE()')->fetchColumn();
             echo json_encode($resultado, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } catch (InvalidArgumentException $e) {
             http_response_code(422);
@@ -277,6 +376,7 @@ class RotasController {
 
     public function processRequest($action) {
         $method = $_SERVER['REQUEST_METHOD'];
+        if (($method === 'POST' && in_array($action,['malha_v987_registrar','malha_v987_ativar'],true)) || ($method === 'GET' && in_array($action,['malha_v987_listar','malha_v987_backup'],true))) { $this->malhaV987($action); return; }
 
         if ($method === 'GET') {
             if ($action === 'listar') {

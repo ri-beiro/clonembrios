@@ -1,0 +1,31 @@
+PASS 1 AG prevalece; flag 1
+PASS 2 AG ausente sem fallback; flag 1
+PASS 3 origem legada recusada; flag 1
+PASS 4 AG prevalece; flag 0
+PASS 5 AG ausente sem fallback; flag 0
+PASS 6 origem legada recusada; flag 0
+PASS 7 previa individual bloqueia origem NULL
+PASS 8 lote bloqueia origem NULL
+PASS 9 recalculo local bloqueia descarga legada
+PASS 10 previa individual bloqueia origem 'cadastro_lojas'
+PASS 11 lote bloqueia origem 'cadastro_lojas'
+PASS 12 recalculo local bloqueia descarga legada
+PASS 13 previa individual bloqueia origem 'desconhecida'
+PASS 14 lote bloqueia origem 'desconhecida'
+PASS 15 recalculo local bloqueia descarga legada
+PASS 16 previa individual bloqueia origem ''
+PASS 17 lote bloqueia origem ''
+PASS 18 recalculo local bloqueia descarga legada
+PASS 19 CXS invalida em todos os fluxos NULL
+PASS 20 CXS invalida em todos os fluxos -1
+PASS 21 CXS invalida em todos os fluxos 1.5
+PASS 22 CXS invalida em todos os fluxos ''
+PASS 23 CXS invalida em todos os fluxos 1000001
+PASS 24 zero de origem continua bloqueado no lote
+PASS 25 zero explicito preserva contrato individual/importacao
+PASS 26 duracao preserva formula anterior
+PASS 27 alterar CXS central nao muda descarga
+PASS 28 AG positiva aceita no lote
+PASS 29 mesmo valor legado nao dispensa conciliacao de origem
+PASS 30 reimportacao AG identica permanece idempotente
+30 casos aprovados

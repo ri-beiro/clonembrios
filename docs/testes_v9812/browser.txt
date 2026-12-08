@@ -1,0 +1,3 @@
+PASS revisão sem Excel, avanço automático de preparação e uma publicação
+PASS 504 de publicação: consulta independente e nenhuma escrita repetida
+PASS trava ocupada impede nova escrita; retomada usa lotes já preparados e replaneja automaticamente

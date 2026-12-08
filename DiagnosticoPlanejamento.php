@@ -65,7 +65,7 @@ final class DiagnosticoPlanejamento
         $saida=OcupacaoVeiculo::saidaSql();$fim=OcupacaoVeiculo::fimSql($this->db);
         $jornadas=$this->ler("SELECT e.id_motorista,e.data_escala,e.id_rota,$saida AS inicio,$fim AS fim
             FROM escalas_mbescala e JOIN motoristas_mbescala m ON m.id=e.id_motorista
-            LEFT JOIN rotas_mbescala r ON r.id=e.id_rota LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE m.sigla_cd=? AND e.status_escala<>'Cancelada' ORDER BY e.data_escala,e.id");

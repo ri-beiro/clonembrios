@@ -318,7 +318,7 @@ class VeiculosController {
             FROM escalas_mbescala e
             JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
             JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
             LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
             WHERE e.id_veiculo=? AND COALESCE(e.status_escala,'Prevista')<>'Cancelada' AND $ocupFim>?
             ORDER BY e.data_escala, e.id FOR UPDATE");

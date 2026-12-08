@@ -1,0 +1,8 @@
+PASS registro escreve exclusivamente revisão
+PASS bloqueio impede TODA a escrita
+PASS vínculo concorrente reverte transação
+PASS falha no recibo reverte alteração de rota
+PASS ativação elegível grava cadastro e recibo
+PASS token desatualizado bloqueia
+PASS trava ocupada impede transação
+7 verificações aprovadas.

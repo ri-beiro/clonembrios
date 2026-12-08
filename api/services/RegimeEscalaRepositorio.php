@@ -145,7 +145,7 @@ final class RegimeEscalaRepositorio
         // acompanhamento das escalas existentes. Preserva todos os vínculos.
         $stmt = $this->conn->prepare("SELECT e.id
             FROM escalas_mbescala e
-            LEFT JOIN rotas_mbescala r ON r.id = e.id_rota
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             LEFT JOIN motoristas_mbescala m ON m.id = e.id_motorista
             WHERE (r.sigla_cd = ? OR (e.id_rota IS NULL AND m.sigla_cd = ?))
               AND e.status_escala <> 'Cancelada' AND e.id_motorista IS NOT NULL
