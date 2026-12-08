@@ -11,6 +11,8 @@ final class IdentidadeMotoristaRepositorio
     public const TABELA = 'identidade_pessoa_vinculos_mbescala';
     public const TRANSFERENCIA_PENDENTE = 'IDENTIDADE_TRANSFERENCIA_PENDENTE';
     private static ?WeakMap $tabelas = null;
+    /** Vínculo vigente por motorista, memorizado por conexão (cada requisição tem a sua). */
+    private static ?WeakMap $vigentes = null;
 
     public function __construct(private readonly PDO $db)
     {
@@ -34,6 +36,11 @@ final class IdentidadeMotoristaRepositorio
             unset(self::$tabelas[$db]);
         } else {
             self::$tabelas = null;
+        }
+        if ($db !== null && self::$vigentes !== null) {
+            unset(self::$vigentes[$db]);
+        } else {
+            self::$vigentes = null;
         }
     }
 
@@ -84,6 +91,7 @@ final class IdentidadeMotoristaRepositorio
             }
 
             $novaVersao = $versaoBase + 1;
+            if (self::$vigentes !== null) unset(self::$vigentes[$this->db]);
             $ins = $this->db->prepare('INSERT INTO ' . self::TABELA . '
                 (identidade_canonica, id_motorista, sigla_cd, versao, estado, documento_prova, motivo, id_usuario, hash_vinculo, registrado_em)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))');
@@ -98,6 +106,7 @@ final class IdentidadeMotoristaRepositorio
             return $this->formatar($registro) + ['reexecutado' => false];
         } catch (Throwable $e) {
             if ($propria && $this->db->inTransaction()) $this->db->rollBack();
+            if (self::$vigentes !== null) unset(self::$vigentes[$this->db]);
             throw $e;
         }
     }
@@ -105,10 +114,17 @@ final class IdentidadeMotoristaRepositorio
     public function vigente(int $idMotorista): ?array
     {
         if ($idMotorista < 1 || !self::disponivel($this->db)) return null;
+        // A validação de cada veículo candidato consulta o mesmo motorista várias vezes.
+        // Memorizar por conexão evita uma ida ao banco por tentativa; gravar um vínculo invalida.
+        self::$vigentes ??= new WeakMap();
+        $cache = self::$vigentes[$this->db] ?? [];
+        if (array_key_exists($idMotorista, $cache)) return $cache[$idMotorista];
         $stmt = $this->db->prepare('SELECT * FROM ' . self::TABELA . ' WHERE id_motorista = ? ORDER BY versao DESC LIMIT 1');
         $stmt->execute([$idMotorista]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $row ? $this->formatar($row) : null;
+        $cache[$idMotorista] = $row ? $this->formatar($row) : null;
+        self::$vigentes[$this->db] = $cache;
+        return $cache[$idMotorista];
     }
 
     public function historico(int $idMotorista): array
