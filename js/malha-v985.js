@@ -249,7 +249,19 @@
             else{status.textContent='Revisão ainda não publicada no banco.';revStatus.textContent='Revisão registrada, ainda não publicada. Nenhuma nova escrita solicitada.';}
             if(!r.concluido)revLista.append(botao('Publicar / retomar',()=>ativar(id),'btn btn-primary'));
         };
-        const continuar=async(id)=>{
+        // Revisão publicada cujo replanejamento ainda não terminou (somente leitura).
+        const revisaoPendente=async(atual)=>{
+            const lista=await requisitar('malha_v987_listar');
+            for(const v of (lista.revisoes||[]).filter(v=>v.ativado_em&&Number(v.id)!==Number(atual)).sort((a,b)=>Number(a.id)-Number(b.id))){
+                const e=await operacao(Number(v.id),'estado');
+                if(e.trava_ocupada)throw new Error('Trava do CD ocupada. Aguarde a operação atual terminar');
+                if(e.ativada&&!e.concluido&&!e.legado)return {...e,revisao:Number(v.id)};
+                // Fila já concluída sem a data de conclusão gravada: um lote apenas registra a conclusão.
+                if(e.ativada&&e.concluido&&!e.legado)await operacao(Number(v.id),'lote',{limite:1});
+            }
+            return null;
+        };
+        const continuar=async(id,tentativa=0)=>{
             try{
                 revStatus.textContent='Consultando estado persistido da revisão…';const r=await operacao(id,'estado');
                 if(r.trava_ocupada){revStatus.textContent='Trava do CD ocupada. Nenhuma nova escrita solicitada.';revLista.replaceChildren(botao('Consultar estado',()=>executar(()=>consultarEstado(id))));return;}
@@ -258,6 +270,21 @@
                 revStatus.textContent='Revisão registrada. Calculando impacto atual…';const impacto=await operacao(id,'impacto');
                 if(impacto.ativada){await rodarLotes(id,impacto);return;}
                 resumoOperacional(impacto);
+                // V98.17: se o único impedimento é o replanejamento pendente de uma publicação anterior,
+                // concluir essa fila (mesmos lotes e travas) e então recalcular o impacto desta revisão.
+                const PENDENTE='Conclua o replanejamento da publicação anterior.';
+                const bloqueios=impacto.bloqueios_globais||[];
+                if(bloqueios.length&&bloqueios.every(b=>b===PENDENTE)&&tentativa<3){
+                    const anterior=await revisaoPendente(id);
+                    if(!anterior){revStatus.textContent='Conclusão anterior registrada. Recalculando o impacto…';await continuar(id,tentativa+1);return;}
+                    if(anterior){
+                        revStatus.textContent=`Concluindo o replanejamento da revisão ${anterior.revisao} antes de publicar a revisão ${id}…`;
+                        await rodarLotes(anterior.revisao,anterior);
+                        revStatus.textContent=`Revisão ${anterior.revisao} concluída. Recalculando o impacto da revisão ${id} sobre a malha atualizada…`;
+                        await continuar(id,tentativa+1);
+                        return;
+                    }
+                }
                 if(impacto.bloqueios_globais?.length||!impacto.preparacao){revStatus.textContent='Publicação bloqueada. Confira os impedimentos; nenhuma alteração operacional.';revLista.append(botao('Consultar estado',()=>executar(()=>consultarEstado(id))));return;}
                 await prepararEPublicar(id,impacto);
             }catch(e){
