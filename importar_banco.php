@@ -127,7 +127,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                     continue;
                 }
                 try {
-                    $pdo->exec($comando);
+                    // query() + closeCursor(): comandos que devolvem linhas (SELECT) não travam a conexão.
+                    $stmt = $pdo->query($comando);
+                    if ($stmt !== false) {
+                        do { $stmt->fetchAll(); } while ($stmt->nextRowset());
+                        $stmt->closeCursor();
+                    }
                     $ok++;
                 } catch (PDOException $e) {
                     if ($ehTrigger && str_contains($e->getMessage(), '1419')) {

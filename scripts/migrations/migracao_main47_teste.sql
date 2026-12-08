@@ -256,4 +256,3 @@ CREATE TRIGGER `trg_mbescala_snapshot_update` BEFORE UPDATE ON `escalas_mbescala
 END$$
 DELIMITER ;
 
-SELECT 'OK' AS resultado;
