@@ -1548,7 +1548,7 @@ class EscalaEngine {
     }
 
     /** Replaneja apenas IDs explicitamente afetados pela publicação, sem movimentar folgas. */
-    public function recuperarViagensMalhaV9811(array $ids): array {
+    public function recuperarViagensMalhaV9811(array $ids, ?array &$diagnosticos = null): array {
         if (!$this->conn->inTransaction()) throw new LogicException('Replanejamento requer transação.');
         $ids = array_values(array_unique(array_filter(array_map('intval',$ids), static fn($id)=>$id>0)));
         if (!$ids) return [];
@@ -1567,9 +1567,13 @@ class EscalaEngine {
         $dias=[];
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $dias[$r['data_escala']][]=$r;
         foreach ($dias as $dia=>$rotas) {
-            if ($this->bloqueioDataOperacional($dia)) continue;
+            if ($bloqueio=$this->bloqueioDataOperacional($dia)) {
+                if($diagnosticos!==null)foreach($rotas as $rota)$diagnosticos[(int)$rota['id_escala_existente']]=['motivos'=>[$bloqueio['codigo']]];
+                continue;
+            }
             $resultado=$this->processarAlocacaoEmMemoria($rotas,$dia,true,true,true);
-            foreach($resultado['diagnosticos_motoristas']??[] as $diag){
+            foreach($resultado['diagnosticos_motoristas']??[] as $id=>$diag){
+                if($diagnosticos!==null)$diagnosticos[(int)$id]=$diag;
                 if(in_array('FALHA_TECNICA_ALOCACAO',$diag['motivos']??[],true))throw new RuntimeException('Falha técnica no Best-Fit da malha. Lote revertido; consulte o estado.');
             }
         }

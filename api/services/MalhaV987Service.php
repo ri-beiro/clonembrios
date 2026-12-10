@@ -18,7 +18,7 @@ final class MalhaV987Service {
         foreach($d['itens'] as $i){
             $cats=$i['categorias']??[];$tipo=null;$dia=null;
             if(count($cats)===1)$tipo=$mapa[$cats[0]]??null;
-            if($i['tipo']==='nova'&&!in_array(ClassificacaoRota::TERCEIRO,$cats,true)){
+            if(($i['tipo']==='nova'||(!empty($i['cadastro_pendente'])&&empty($i['dia_atual'])))&&!in_array(ClassificacaoRota::TERCEIRO,$cats,true)){
                 // Sugestao editavel apenas se todas as paradas tiverem a mesma data e marcador coerente.
                 $datas=[];$coerente=!empty($i['paradas']);
                 foreach($i['paradas']??[] as $p){
@@ -37,7 +37,7 @@ final class MalhaV987Service {
     }
     /** Registra a politica autorizada; nao inventa dia de recorrencia ou vinculo de placa. */
     public static function normalizarFonteNova(array $fonte,array $d):array {
-        $propostas=self::propostasCadastro($d);$novas=array_fill_keys(array_column(array_filter($d['itens'],static fn($i)=>$i['tipo']==='nova'&&!in_array(ClassificacaoRota::TERCEIRO,$i['categorias']??[],true)),'id'),true);
+        $propostas=self::propostasCadastro($d);$novas=array_fill_keys(array_column(array_filter($d['itens'],static fn($i)=>($i['tipo']==='nova'||(!empty($i['cadastro_pendente'])&&empty($i['dia_atual'])))&&!in_array(ClassificacaoRota::TERCEIRO,$i['categorias']??[],true)),'id'),true);
         $revisoes=$fonte['revisoes_rotas']??[];
         if(!is_array($revisoes))throw new InvalidArgumentException('Revisões de rotas inválidas.');
         foreach($revisoes as $id=>&$r){
@@ -74,7 +74,7 @@ final class MalhaV987Service {
     /** Nenhum aviso de recorrencia, categoria, endereco ou fonte e ignorado. Frota nao bloqueia motorista. */
     public static function prepararAtivacao(array $d,array $atuais,array $cache,callable $calcular,array $revisoes=[]):array {
         $planos=[];$bloqueios=[];$avisos=[];
-        $idsNovos=array_fill_keys(array_column(array_filter($d['itens'],static fn($i)=>$i['tipo']==='nova'),'id'),true);
+        $idsNovos=array_fill_keys(array_column(array_filter($d['itens'],static fn($i)=>$i['tipo']==='nova'||(!empty($i['cadastro_pendente'])&&empty($i['dia_atual']))),'id'),true);
         foreach($revisoes as $id=>$r)if(!isset($idsNovos[$id])||!is_array($r)||!in_array($r['dia']??null,self::DIAS,true)||!in_array($r['grupo']??null,['Entrega C','Carreteiros','Carreteiros OU Entrega C'],true))throw new InvalidArgumentException('Revisão de rota nova inválida.');
         foreach($d['itens'] as $i){
             $id=$i['id'];$a=$atuais[$id]??null;$tipo=$i['tipo'];

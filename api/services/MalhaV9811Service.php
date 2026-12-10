@@ -58,7 +58,7 @@ final class MalhaV9811Service {
 
     /** A recorrência existente é uma regra operacional, não o dia civil de uma entrega ON. */
     public static function preparar(array $d,array $atuais,array $cache,callable $calcular,array $fonte):array {
-        $planos=[];$pendentes=[];$avisos=[];$tipos=[];
+        $planos=[];$pendentes=[];$avisos=[];$tipos=[];$lojas=[];$pegadas=[];
         $propostas=MalhaV987Service::propostasCadastro($d);
         foreach($d['itens'] as $i){
             $id=$i['id'];$a=$atuais[$id]??null;$tipo=$i['tipo'];$motivos=[];$rev=$fonte['revisoes_rotas'][$id]??null;
@@ -69,7 +69,10 @@ final class MalhaV9811Service {
             // Nunca transferir um ID global de outro CD.
             foreach($i['pendencias'] as $p)if(str_starts_with($p,'Código já cadastrado em outro CD'))$motivos[]=$p;
             $grupo=$a['grupo_exigido']??'Entrega C';
-            $dia=$a['dia_semana']??($rev['dia']??$propostas[$id]['dia_sugerido']??null);
+            $anterior=json_decode((string)($a['paradas_json']??''),true);
+            $rascunho=$anterior[0]['malha_pendente_v9818']??null;
+            $dia=($a['dia_semana']??null)?:($rev['dia']??$propostas[$id]['dia_sugerido']??null);
+            $situacaoFinal=is_array($rascunho)&&!empty($rascunho['reativar'])?'Ativa':($a['situacao']??'Ativa');
             if(!in_array($dia,[...self::DIAS,'Todos'],true))$motivos[]='Recorrência não validada.';
             if(!in_array($grupo,['Entrega C','Carreteiros','Carreteiros OU Entrega C','Restrito'],true))$motivos[]='Grupo de motorista não validado.';
             foreach($i['pendencias'] as $p){
@@ -83,8 +86,9 @@ final class MalhaV9811Service {
                 if($a&&$i['minutos_propostos']!==null&&str_contains($p,'dia de entrega')&&str_contains($p,'diverge da data')){$avisos[$id][]=$p;continue;}
                 $motivos[]=$p;
             }
+            $p=null;
             if($i['minutos_propostos']===null)$motivos[]='Duração não calculada; não alocar com dados antigos ou fictícios.';
-            if(!$motivos){
+            if($i['minutos_propostos']!==null){
                 $p=$calcular(['id'=>$id,'paradas'=>$i['paradas']],$cache);
                 $total=(int)$p['tempo_jornada_total_minutos']+(int)$i['offload_ultima_minutos'];
                 if($total!==(int)$i['minutos_propostos']||$total<1||$total>59939)throw new LogicException('Cálculo inconsistente: '.$id);
@@ -94,22 +98,47 @@ final class MalhaV9811Service {
                 if($a&&!empty($a['is_pernoite'])&&empty($a['eh_pernoite_calculado'])){$p['is_pernoite']=1;$avisos[$id][]='Pernoite manual anterior preservado.';}
                 if($p['is_pernoite'])$p['horario_saida']='00:00:00';
                 $p['paradas_json']=self::json($i['paradas']);if(strlen($p['paradas_json'])>60000)$motivos[]='Paradas excedem capacidade do cadastro.';
-                $p['grupo_exigido']=$grupo;$p['dia_semana']=$dia;$p['situacao']=$a['situacao']??'Ativa';$p['cor']=$a['cor']??'#3b82f6';$p['is_restrito']=$a['is_restrito']??0;
+                $p['grupo_exigido']=$grupo;$p['dia_semana']=$dia;$p['situacao']=$situacaoFinal;$p['cor']=$a['cor']??'#3b82f6';$p['is_restrito']=$a['is_restrito']??0;
                 if(!$motivos){
                     // Não reativar uma rota inativa manualmente sem confirmação própria.
-                    if($a&&$a['situacao']!=='Ativa')$avisos[$id][]='Situação inativa anterior preservada.';
-                    if(!$a||$tipo!=='inalterada')$planos[$id]=array_intersect_key($p,array_flip(self::COLUNAS));
+                    if($a&&$a['situacao']!=='Ativa'&&$situacaoFinal==='Inativa')$avisos[$id][]='Situação inativa anterior preservada.';
+                    if($a&&$a['situacao']!=='Ativa'&&$situacaoFinal==='Ativa')$avisos[$id][]='Pendências de cadastro resolvidas; rota liberada pela nova revisão.';
+                    if(!$a||$tipo!=='inalterada'||is_array($rascunho))$planos[$id]=array_intersect_key($p,array_flip(self::COLUNAS));
                     $tipos[$id]=$propostas[$id]['tipo_veiculo'];
                     if(!$tipos[$id])$avisos[$id][]='Tipo de veículo não definido: não criar vínculos de placas.';
                 }
             }
             if($motivos){
                 $pendentes[$id]=array_values(array_unique($motivos));
-                // A planilha completa permanece na revisão. Não manter uma rota inválida gerando a malha velha.
-                if($a&&$a['situacao']!=='Inativa')$planos[$id]=['situacao'=>'Inativa'];
+                // Cross-CD and outsourced routes are never inserted, even as drafts.
+                if(array_filter($motivos,static fn($m)=>str_starts_with($m,'Código já cadastrado em outro CD')))continue;
+                if(in_array(ClassificacaoRota::TERCEIRO,$i['categorias']??[],true)){if($a&&$a['situacao']!=='Inativa')$planos[$id]=['situacao'=>'Inativa'];continue;}
+                $paradas=$i['paradas'];
+                if(!$paradas)continue;
+                // Existing NOT NULL fields use the established unplanned sentinels; nullable metrics stay NULL.
+                // Keep the independently calculated route only when the complete calculation was valid.
+                $campos=$p??['horario_saida'=>'00:00:00','duracao_estimada_hs'=>0,'primeira_loja_data'=>null,'primeira_loja_hora'=>null,'ultima_loja_data'=>null,'ultima_loja_hora'=>null,'tempo_pegada_minutos'=>null,'tempo_pegada_decimal'=>null,'distancia_cd_loja1_km'=>null,'tempo_jornada_total_minutos'=>null,'tempo_jornada_total_hm'=>null,'eh_pernoite_calculado'=>(int)($a['eh_pernoite_calculado']??0),'motivo_pernoite'=>null,'qtd_dias_rota'=>null,'is_pernoite'=>(int)($a['is_pernoite']??0)];
+                if($p===null){
+                    $validas=array_values(array_filter($paradas,static function($x){$d=$x['data']??'';$h=$x['hora']??'';return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$d)&&checkdate((int)substr($d,5,2),(int)substr($d,8,2),(int)substr($d,0,4))&&preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/D',$h); }));
+                    if(count($validas)===count($paradas)){
+                        usort($validas,static fn($x,$y)=>strcmp($x['data'].' '.$x['hora'],$y['data'].' '.$y['hora']));
+                        $first=$validas[0];$last=end($validas);
+                        $campos['primeira_loja_data']=$first['data'];$campos['primeira_loja_hora']=$first['hora'];$campos['ultima_loja_data']=$last['data'];$campos['ultima_loja_hora']=$last['hora'];
+                        if(isset($cache[$id][$first['sigla']]['tempo_minutos'],$cache[$id][$first['sigla']]['distancia_km'])){$ida=$cache[$id][$first['sigla']];$campos['tempo_pegada_minutos']=(int)$ida['tempo_minutos']+10;$campos['tempo_pegada_decimal']=round($campos['tempo_pegada_minutos']/60,2);$campos['distancia_cd_loja1_km']=round((float)$ida['distancia_km'],2);}
+                    }
+                }
+                $paradas[0]['malha_pendente_v9818']=['reativar'=>$situacaoFinal==='Ativa','motivos'=>$pendentes[$id]];
+                $campos['paradas_json']=self::json($paradas);
+                if(strlen($campos['paradas_json'])>60000){$pendentes[$id][]='Limite técnico de paradas; dados completos preservados na revisão.';if($a&&$a['situacao']!=='Inativa')$planos[$id]=['situacao'=>'Inativa'];continue;}
+                $campos['situacao']='Inativa';$campos['grupo_exigido']=$grupo;$campos['dia_semana']=in_array($dia,[...self::DIAS,'Todos'],true)?$dia:'';$campos['cor']=$a['cor']??'#3b82f6';$campos['is_restrito']=$a['is_restrito']??0;
+                $planos[$id]=array_intersect_key($campos,array_flip(self::COLUNAS));
+                // No fallback to standard store CXS; register the missing central store and cache only.
+                foreach($i['lojas_sem_cadastro']??[] as $loja)$lojas[$loja]=$loja;
+                foreach($paradas as $x)if(!isset($cache[$id][$x['sigla']]))$pegadas[$id.'|'.$x['sigla']]=['rota'=>$id,'loja'=>$x['sigla'],'endereco'=>strlen($x['endereco']??'')<=300?($x['endereco']??null):null];
+                $tipos[$id]=$propostas[$id]['tipo_veiculo'];
             }
         }
-        return ['planos'=>$planos,'pendentes'=>$pendentes,'avisos'=>$avisos,'tipos'=>$tipos];
+        return ['planos'=>$planos,'pendentes'=>$pendentes,'avisos'=>$avisos,'tipos'=>$tipos,'lojas_novas'=>array_values($lojas),'pegadas_pendentes'=>array_values($pegadas),'politica_v9819'=>true];
     }
 
     /** Não confundir "Confirmada" (recursos completos) com viagem executada. */
@@ -184,6 +213,14 @@ final class MalhaV9811Service {
         if($v['duplicadas'])$b[]='Previsões regulares duplicadas: '.implode(', ',array_slice($v['duplicadas'],0,20)).'. Concilie antes de publicar.';
         $canceladas=count(array_filter($v['acoes'],static fn($a)=>$a['acao']==='cancelar'));
         $resumo=['rotas_alteradas'=>count($p['planos']),'rotas_pendentes'=>count($p['pendentes']),'viagens_replanejar'=>count($v['acoes'])-$canceladas,'viagens_cancelar'=>$canceladas,'viagens_novas'=>count($v['novas']),'viagens_protegidas'=>count($v['protegidas']),'viagens_omitidas'=>count($v['omitidas']),'dias'=>count($v['datas'])];
+        $resumo['motoristas_anteriores_a_recuperar']=0;$resumo['veiculos_anteriores_a_recuperar']=0;
+        foreach($v['acoes'] as $x){
+            $eleg=self::elegibilidadeReplanejamento($x['antes'],['acao'=>$x['acao']]);
+            if($eleg['motorista'])$resumo['motoristas_anteriores_a_recuperar']++;
+            if($eleg['veiculo'])$resumo['veiculos_anteriores_a_recuperar']++;
+        }
+        $resumo['pendencias_antigas_motorista_preservadas']=$resumo['viagens_replanejar']-$resumo['motoristas_anteriores_a_recuperar'];
+        $resumo['pendencias_antigas_veiculo_preservadas']=$resumo['viagens_replanejar']-$resumo['veiculos_anteriores_a_recuperar'];
         $hash=MalhaV987Service::hash([$rev['id'],$rev['vigencia'],$d['hash_fontes_calculo']??null,$atuais,$p,$v,$b]);
         return ['status'=>'sucesso','revisao'=>(int)$rev['id'],'vigencia'=>$rev['vigencia'],'somente_leitura'=>true,'hash'=>$hash,'resumo'=>$resumo,'bloqueios_globais'=>$b,'pendentes'=>$p['pendentes'],'avisos'=>$p['avisos'],'protegidas'=>$v['protegidas'],'omitidas'=>$v['omitidas'],'_planos'=>$p,'_viagens'=>$v];
     }
@@ -234,6 +271,7 @@ final class MalhaV9811Service {
         $this->exigirTransacao();$id=(int)$rev['id'];
         if($rev['ativado_em']!==null)return $this->estado($id);
         $m=$this->manifesto($rev);$impacto=$m['impacto'];
+        if(empty($impacto['_planos']['politica_v9819']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
         if(!hash_equals($impacto['hash'],$hash))throw new RuntimeException('Preparação mudou. Consulte a revisão.');
         $lotes=self::lotesPreparacao($impacto);
         $rows=$this->ler('SELECT lote,hash_plano,hash_conteudo,quantidade FROM malha_preparacao_operacional_mbescala WHERE id_revisao=? AND sigla_cd=? AND lote>0 ORDER BY lote FOR UPDATE',[$id,$this->cd]);
@@ -262,6 +300,7 @@ final class MalhaV9811Service {
         $this->exigirTransacao();$id=(int)$rev['id'];
         if($rev['ativado_em']!==null)return $this->estado($id);
         $m=$this->manifesto($rev);$impacto=$m['impacto'];
+        if(empty($impacto['_planos']['politica_v9819']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
         if(!hash_equals($impacto['hash'],$hash)||!hash_equals($m['hash_fontes'],$hashFontes))throw new RuntimeException('Fontes ou cadastro mudaram. Reanalise o impacto antes de publicar.');
         $lotes=self::lotesPreparacao($impacto);
         $rows=$this->ler('SELECT lote,hash_plano,hash_conteudo,tipo,quantidade,conteudo FROM malha_preparacao_operacional_mbescala WHERE id_revisao=? AND sigla_cd=? AND lote>0 ORDER BY lote FOR UPDATE',[$id,$this->cd]);
@@ -384,6 +423,15 @@ final class MalhaV9811Service {
             }catch(PDOException $e){throw self::diagnosticoConversao($e,$sql);}
         }
     }
+    /** Cadastro aditivo, sob a mesma transação da malha; nunca alterar lojas/pegadas existentes. */
+    private function gravarCadastrosPendentes(array $p,int $ator):array {
+        $this->exigirTransacao();
+        $lojasCriadas=0;$pegadasCriadas=0;
+        foreach($p['lojas_novas']??[] as $loja)$lojasCriadas+=$this->executar("INSERT INTO lojas_cadastro_mbescala (sigla_cd,sigla_loja,situacao_cadastro,fonte_tipo,alterado_por_id) SELECT ?,?,'Pendente','Nao_classificado',? WHERE NOT EXISTS(SELECT 1 FROM lojas_cadastro_mbescala WHERE sigla_cd=? AND sigla_loja=?)",[$this->cd,$loja,$ator,$this->cd,$loja]);
+        foreach($p['pegadas_pendentes']??[] as $x)$pegadasCriadas+=$this->executar("INSERT INTO pegada_cache_mbescala (sigla_cd,id_rota,sigla_loja,endereco) SELECT ?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM pegada_cache_mbescala WHERE sigla_cd=? AND id_rota=? AND sigla_loja=?)",[$this->cd,$x['rota'],$x['loja'],$x['endereco'],$this->cd,$x['rota'],$x['loja']]);
+        return [$lojasCriadas,$pegadasCriadas];
+    }
+
     public function publicar(array $rev,array $impacto,array $atuais,int $ator,string $hash):array {
         $this->exigirTransacao();$idRev=(int)$rev['id'];
         if($rev['ativado_em']!==null)return $this->estado($idRev);
@@ -395,6 +443,7 @@ final class MalhaV9811Service {
         $this->congelar(array_values(array_unique([...array_keys($v['protegidas']),...$canceladas])),$idRev);
         $this->gravarFila($idRev,$v['acoes']);
         $novasRotas=$this->gravarRotasAgrupadas($p['planos'],$atuais);
+        [$lojasCriadas,$pegadasCriadas]=$this->gravarCadastrosPendentes($p,$ator);
         // Correspondências diretas aprovadas: uma consulta por tipo/lote, não por placa/rota.
         $vinculos=0;$porTipo=[];
         foreach($novasRotas as $id){$tipo=$p['tipos'][$id]??null;if($tipo)$porTipo[$tipo][]=$id;}
@@ -414,7 +463,7 @@ final class MalhaV9811Service {
         $this->gravarFila($idRev,$this->gravarNovasAgrupadas($v['novas']));
         $depois=$this->ler('SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id FOR UPDATE',[$this->cd]);
         if($this->executar('UPDATE malha_revisoes_mbescala SET ativado_em=NOW(),ativado_por=?,cadastro_publicado=? WHERE id=? AND sigla_cd=? AND ativado_em IS NULL',[$ator,self::json($depois),$idRev,$this->cd])!==1)throw new RuntimeException('Revisão mudou.');
-        $rel=array_diff_key($impacto,['_planos'=>true,'_viagens'=>true]);$rel['somente_leitura']=false;$rel['vinculos_novos']=$vinculos;
+        $rel=array_diff_key($impacto,['_planos'=>true,'_viagens'=>true]);$rel['somente_leitura']=false;$rel['vinculos_novos']=$vinculos;$rel['resumo']['lojas_pendentes_cadastradas']=$lojasCriadas;$rel['resumo']['pegadas_pendentes_cadastradas']=$pegadasCriadas;$rel['politica_alocacao']='Preservar cobertura anterior por recurso, permitir substitutos e alocar novas viagens; não preencher pendências antigas.';
         $this->executar('INSERT INTO malha_publicacao_operacional_mbescala(id_revisao,sigla_cd,vigencia,relatorio,cadastro_pre_publicacao) VALUES(?,?,?,?,?)',[$idRev,$this->cd,$rev['vigencia'],self::json($rel),self::json($atuais)]);
         return $this->estado($idRev);
     }
@@ -422,6 +471,7 @@ final class MalhaV9811Service {
         $pub=$this->ler('SELECT '.($relatorioCompleto?'relatorio,':'').'concluido_em FROM malha_publicacao_operacional_mbescala WHERE id_revisao=? AND sigla_cd=?',[$idRev,$this->cd]);
         if(!$pub)return ['status'=>'sucesso','revisao'=>$idRev,'ativada'=>false];
         $r=$this->ler("SELECT COUNT(*) AS total,COALESCE(SUM(q.fase>=1),0) AS fase1,COALESCE(SUM(q.fase>=2),0) AS fase2,COALESCE(SUM(q.fase=3),0) AS fase3,
+            MIN(CASE WHEN q.fase<3 THEN q.fase + CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(q.programacao,'$.acao'))='nova' THEN 3 ELSE 0 END END) AS proxima_etapa,
             COALESCE(SUM(e.status_escala<>'Cancelada' AND e.id_motorista IS NOT NULL),0) AS motoristas,
             COALESCE(SUM(e.status_escala<>'Cancelada' AND e.id_veiculo IS NOT NULL),0) AS veiculos,
             COALESCE(SUM(e.status_escala='Cancelada'),0) AS canceladas,
@@ -433,15 +483,35 @@ final class MalhaV9811Service {
         if($concluido&&!$somenteLeitura&&$this->db->inTransaction()&&$pub[0]['concluido_em']===null)$this->executar('UPDATE malha_publicacao_operacional_mbescala SET concluido_em=NOW() WHERE id_revisao=? AND sigla_cd=? AND concluido_em IS NULL',[$idRev,$this->cd]);
         return ['status'=>'sucesso','revisao'=>$idRev,'ativada'=>true,'concluido'=>$concluido,'progresso'=>$r]+($relatorioCompleto?['relatorio'=>json_decode($pub[0]['relatorio'],true,512,JSON_THROW_ON_ERROR)]:[]);
     }
+    /** A intenção é registrada antes da publicação; não inferir elegibilidade do estado já desalocado. */
+    public static function elegibilidadeReplanejamento(array $antes,array $programacao):array {
+        $acao=$programacao['acao']??null;
+        $nova=$acao==='nova';
+        $antiga=$acao==='replanejar';
+        return ['nova'=>$nova,'motorista'=>$nova||($antiga&&(int)($antes['id_motorista']??0)>0),
+            'veiculo'=>$nova||($antiga&&(int)($antes['id_veiculo']??0)>0)];
+    }
+    /** Best-Fit recebe apenas IDs autorizados; seus diagnósticos são persistidos na mesma transação. */
+    private static function recuperarMotoristas(EscalaEngine $engine,array $recuperar):array {
+        if(!$recuperar)return [];
+        $diagnosticos=[];$alocados=array_fill_keys($engine->recuperarViagensMalhaV9811(array_keys($recuperar),$diagnosticos),true);
+        foreach($recuperar as $id=>&$r){
+            $r['motorista']=isset($alocados[$id])?'Motorista alocado pelo Best-Fit.':'Sem motorista elegível ou janela indisponível.';
+            if(isset($diagnosticos[$id]))$r['diagnostico_motorista']=$diagnosticos[$id];
+        }unset($r);
+        return $recuperar;
+    }
     public function lote(int $idRev,mixed $limite=3):array {
         if(!is_int($limite)||$limite<1||$limite>self::LIMITE_LOTE)throw new InvalidArgumentException('Tamanho do lote inválido.');
         $this->exigirTransacao();$inicioLote=hrtime(true);$e=$this->estado($idRev,false,false);if(!$e['ativada']||$e['concluido'])return $e;
-        // Fases globais preservadas: restaurar vínculos antes de buscar novos motoristas, depois frota.
-        $p0=$e['progresso'];$faseEsperada=$p0['fase1']<$p0['total']?0:($p0['fase2']<$p0['total']?1:2);
+        // Concluir as três fases das viagens existentes antes de disputar recursos para as novas.
+        $etapa=(int)$e['progresso']['proxima_etapa'];
+        if($etapa<0||$etapa>5)throw new RuntimeException('Etapa de replanejamento inválida.');
+        $faseEsperada=$etapa%3;$novas=$etapa>=3;
         // Best-Fit atual trabalha com até oito IDs por chamada; não ampliar esse contrato.
         if($faseEsperada===1)$limite=min($limite,8);
         $engine=new EscalaEngine($this->db,$this->cd);$engine->verificarDisponibilidadeReplanejamento();
-        $rows=$this->ler('SELECT q.id_escala,q.fase,q.antes,q.programacao,q.resultado,r.situacao AS rota_situacao,e.id_motorista,e.id_veiculo,e.id_ajudante,e.status_escala,e.hora_saida_snapshot,e.duracao_snapshot_hs,e.hora_saida_manual,e.duracao_manual,e.confirmado_pdf,e.atraso_minutos,e.data_escala,e.id_rota,EXISTS(SELECT 1 FROM atrasos_mbescala a WHERE a.id_escala=e.id) AS tem_atraso,(EXISTS(SELECT 1 FROM execucao_temporal_eventos_mbescala et WHERE et.id_escala=e.id AND et.sigla_cd=q.sigla_cd) OR EXISTS(SELECT 1 FROM jornada_viagem_revisoes_mbescala j WHERE j.id_escala=e.id AND j.sigla_cd=q.sigla_cd AND j.natureza=\'execucao\')) AS tem_execucao FROM malha_replanejamento_mbescala q JOIN escalas_mbescala e ON e.id=q.id_escala LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=q.sigla_cd WHERE q.id_revisao=? AND q.sigla_cd=? AND q.fase=? ORDER BY e.data_escala,e.duracao_snapshot_hs DESC,e.hora_saida_snapshot,e.id LIMIT '.$limite.' FOR UPDATE',[$idRev,$this->cd,$faseEsperada]);
+        $rows=$this->ler('SELECT q.id_escala,q.fase,q.antes,q.programacao,q.resultado,r.situacao AS rota_situacao,e.id_motorista,e.id_veiculo,e.id_ajudante,e.status_escala,e.hora_saida_snapshot,e.duracao_snapshot_hs,e.hora_saida_manual,e.duracao_manual,e.confirmado_pdf,e.atraso_minutos,e.data_escala,e.id_rota,EXISTS(SELECT 1 FROM atrasos_mbescala a WHERE a.id_escala=e.id) AS tem_atraso,(EXISTS(SELECT 1 FROM execucao_temporal_eventos_mbescala et WHERE et.id_escala=e.id AND et.sigla_cd=q.sigla_cd) OR EXISTS(SELECT 1 FROM jornada_viagem_revisoes_mbescala j WHERE j.id_escala=e.id AND j.sigla_cd=q.sigla_cd AND j.natureza=\'execucao\')) AS tem_execucao FROM malha_replanejamento_mbescala q JOIN escalas_mbescala e ON e.id=q.id_escala LEFT JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=q.sigla_cd WHERE q.id_revisao=? AND q.sigla_cd=? AND q.fase=? AND (CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(q.programacao,\'$.acao\'))=\'nova\' THEN 1 ELSE 0 END)=? ORDER BY e.data_escala,e.duracao_snapshot_hs DESC,e.hora_saida_snapshot,e.id LIMIT '.$limite.' FOR UPDATE',[$idRev,$this->cd,$faseEsperada,$novas?1:0]);
         if(!$rows)throw new RuntimeException('Fila sem registros na fase esperada. Consulte o estado.');
         $fase=(int)$rows[0]['fase'];$rows=array_filter($rows,static fn($q)=>(int)$q['fase']===$fase);
         $carga=(int)$this->ler('SELECT COALESCE(MAX(tempo_carregamento_minutos),0) AS carga FROM tipos_veiculo_mbescala WHERE sigla_cd=?',[$this->cd])[0]['carga'];
@@ -450,35 +520,50 @@ final class MalhaV9811Service {
             // Orçamento cooperativo: sempre uma viagem; não interrompe uma operação SQL em curso.
             if($processadas>0&&hrtime(true)-$inicioLote>=self::ORCAMENTO_LOTE_NS)break;
             $id=(int)$q['id_escala'];$p=json_decode($q['programacao'],true,512,JSON_THROW_ON_ERROR);$a=json_decode($q['antes'],true,512,JSON_THROW_ON_ERROR);$r=json_decode($q['resultado'],true,512,JSON_THROW_ON_ERROR);
+            $eleg=self::elegibilidadeReplanejamento($a,$p);
             $inicio=JornadaPernoite::partidaOperacional($q['data_escala'],(string)$q['hora_saida_snapshot']);
             if($q['rota_situacao']!=='Ativa'||!in_array($q['status_escala'],['Prevista','Confirmada'],true)||$q['confirmado_pdf']||$q['atraso_minutos']||$q['tem_execucao']||$q['tem_atraso']||$q['hora_saida_manual']!==null||$q['duracao_manual']!==null||$q['data_escala']!==$p['data']||$q['id_rota']!==$p['rota']||$q['hora_saida_snapshot']!==$p['hora']||(float)$q['duracao_snapshot_hs']!==(float)$p['duracao']||!$inicio||$inicio->modify('-'.max(0,$carga).' minutes')<=self::agora()){
                 $r['preservada']='Viagem mudou ou janela iniciada; não reatribuir automaticamente.';$next=3;
             }else{
                 $next=$fase+1;
-                if($fase===0&&!$q['id_motorista']&&!empty($a['id_motorista'])){
-                    $res=$engine->alocarManualmente($id,(int)$a['id_motorista'],$p['data'],$p['hora'],$p['duracao'],!empty($a['id_veiculo'])?(int)$a['id_veiculo']:null,$a['id_ajudante']??null,false);
+                if($fase===0&&$eleg['motorista']&&!$q['id_motorista']&&!empty($a['id_motorista'])){
+                    $placa=(!$q['id_veiculo']&&!empty($a['id_veiculo']))?(int)$a['id_veiculo']:null;$ajudante=$q['id_ajudante']?:($a['id_ajudante']??null);
+                    $res=$engine->alocarManualmente($id,(int)$a['id_motorista'],$p['data'],$p['hora'],$p['duracao'],$placa,$ajudante,false);
                     if($res['status']!=='sucesso'&&str_starts_with($res['msg']??'','Não foi possível concluir'))throw new RuntimeException('Falha técnica ao preservar recursos. Consulte e retome.');
-                    if($res['status']!=='sucesso'&&!empty($a['id_veiculo']))$res=$engine->alocarManualmente($id,(int)$a['id_motorista'],$p['data'],$p['hora'],$p['duracao'],null,$a['id_ajudante']??null,false);
+                    if($res['status']!=='sucesso'&&$placa)$res=$engine->alocarManualmente($id,(int)$a['id_motorista'],$p['data'],$p['hora'],$p['duracao'],null,$ajudante,false);
                     if($res['status']!=='sucesso'&&str_starts_with($res['msg']??'','Não foi possível concluir'))throw new RuntimeException('Falha técnica ao preservar motorista. Consulte o progresso e retome.');
                     $r['preservacao']=$res['msg']??$res['status'];
                 }
-                if($fase===1&&!$q['id_motorista'])$recuperar[]=$id;
-                if($fase===2&&$q['id_motorista']&&!$q['id_veiculo']){
+                if($fase===1){
+                    if($q['id_motorista'])$r['motorista']='Vínculo atual preservado.';
+                    elseif(!$eleg['motorista'])$r['motorista']='Pendência anterior preservada; não solicitada nova alocação.';
+                    else{ $recuperar[$id]=$r;$processadas++;continue; }
+                }
+                if($fase===2){
+                    if($q['id_veiculo'])$r['frota']='Vínculo atual preservado.';
+                    elseif(!$eleg['veiculo'])$r['frota']='Pendência anterior preservada; não solicitada nova alocação.';
+                    elseif(!$q['id_motorista'])$r['frota']='Sem motorista; frota não liberada pelo motor atual.';
+                    else{
                     $cs=$f->candidatos($id,true);$r['frota']=$cs['msg']??'Nenhum candidato aprovado.';
                     $candidatos=$cs['veiculos']??[];
                     // Tentar preservar a placa anterior antes das demais, mantendo o vínculo e todas as travas.
                     if(!empty($a['id_veiculo']))usort($candidatos,static fn($x,$y)=>((int)$y['id']===(int)$a['id_veiculo'])<=>((int)$x['id']===(int)$a['id_veiculo']));
                     $ocupados=$f->ocupadosCandidatos(['id'=>$id,'data_escala'=>$p['data'],'hora'=>$p['hora'],'duracao'=>$p['duracao'],'atraso_minutos'=>0],$candidatos,[]);
+                    if($candidatos&&count($ocupados)>=count($candidatos))$r['frota']='Candidatos ocupados na janela da viagem.';
                     foreach($candidatos as $c){if(isset($ocupados[(int)$c['id']]))continue;
                         $res=$engine->alocarVeiculoSeparado($id,(int)$c['id'],$p['data']);$r['frota']=$res['msg']??$res['status'];if($res['status']==='sucesso')break;if(!isset($res['codigo']))throw new RuntimeException('Falha técnica ao alocar veículo. Consulte e retome.');}
+                    }
                 }
             }
             $n=$this->executar('UPDATE malha_replanejamento_mbescala SET fase=?,resultado=? WHERE id_revisao=? AND sigla_cd=? AND id_escala=? AND fase=?',[$next,self::json($r),$idRev,$this->cd,$id,$fase]);
             if($n!==1)throw new RuntimeException('Fase da viagem mudou. Lote revertido.');
             $processadas++;
         }
-        if($recuperar)$engine->recuperarViagensMalhaV9811($recuperar);
+        foreach(self::recuperarMotoristas($engine,$recuperar) as $id=>$r){
+            $n=$this->executar('UPDATE malha_replanejamento_mbescala SET fase=?,resultado=? WHERE id_revisao=? AND sigla_cd=? AND id_escala=? AND fase=?',[2,self::json($r),$idRev,$this->cd,$id,1]);
+            if($n!==1)throw new RuntimeException('Fase da viagem mudou. Lote revertido.');
+        }
         $estado=$this->estado($idRev,false,false);
-        return $estado+['lote'=>['fase'=>$fase,'processadas'=>$processadas,'limite'=>$limite,'ms'=>(int)round((hrtime(true)-$inicioLote)/1e6)]];
+        return $estado+['lote'=>['fase'=>$fase,'novas'=>$novas,'processadas'=>$processadas,'limite'=>$limite,'ms'=>(int)round((hrtime(true)-$inicioLote)/1e6)]];
     }
 }

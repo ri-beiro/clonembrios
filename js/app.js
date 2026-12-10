@@ -3565,17 +3565,23 @@ const app = {
         return `<span style="display:block;color:var(--status-orange);font-weight:700;font-size:11px" title="Duração total acima do limite operacional; exige análise de repouso para alocar.">Acima de 11h20 (+${Math.floor(excesso / 60)}h${String(excesso % 60).padStart(2,'0')})</span>`;
     },
 
+    pendenciaMalhaRota(r) {
+        try { return JSON.parse(r.paradas_json || '[]')[0]?.malha_pendente_v9818 || null; }
+        catch (_) { return null; }
+    },
+
     renderRotas(items, resetPage = true) {
         this.currentRenderItems = items;
         const clean = this.sanitizeObj(items);
         this._renderPagedRows('rotas', 'rotas-tbody', clean, (r, index) => {
             const idOriginal = items[index].id;
             const isAdmin = this.session.perfil_acesso === 'admin';
-            const sr = r.situacao === 'Ativa' ? `<span style="color:var(--status-green)">Ativa</span>` : `<span style="color:var(--status-red)">Inativa</span>`;
+            const pendencia = this.pendenciaMalhaRota(items[index]);
+            const sr = pendencia ? '<span style="color:var(--status-orange)">Pendente · não alocar</span>' : r.situacao === 'Ativa' ? `<span style="color:var(--status-green)">Ativa</span>` : `<span style="color:var(--status-red)">Inativa</span>`;
             const corDot = /^#[a-fA-F0-9]{3,8}$/.test(r.cor || '') ? `<span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:${r.cor};vertical-align:middle;margin-right:6px"></span>` : '';
             const faltaHorario = !r.horario_saida || r.horario_saida === '00:00:00' || r.horario_saida === '00:00';
             const faltaDuracao = !r.duracao_estimada_hs || parseFloat(r.duracao_estimada_hs) === 0;
-            const bgWarning = faltaHorario || faltaDuracao ? 'background:rgba(234,179,8,0.1);' : '';
+            const bgWarning = pendencia || faltaHorario || faltaDuracao ? 'background:rgba(234,179,8,0.1);' : '';
             return `<tr style="${bgWarning}"><td><strong style="cursor:pointer;color:var(--primary);text-decoration:underline" onclick="app.abrirPreviewRota(${inlineJson(idOriginal)})">${corDot}${r.id}</strong></td>
                 <td>${r.grupo_exigido || '-'}</td><td>${r.dia_semana || '-'}</td>
                 <td>${faltaHorario ? '<span style="color:var(--status-orange)">Pendente</span>' : r.horario_saida.substring(0,5)}</td>
@@ -3618,7 +3624,7 @@ const app = {
         // Filtro de botoes superiores
         if (type === 'missing') {
             filtered = filtered.filter(r =>
-                !r.horario_saida || r.horario_saida === '00:00:00' || r.horario_saida === '00:00' ||
+                this.pendenciaMalhaRota(r) || !r.horario_saida || r.horario_saida === '00:00:00' || r.horario_saida === '00:00' ||
                 !r.duracao_estimada_hs || parseFloat(r.duracao_estimada_hs) === 0
             );
         } else if (type === 'inactive') {
@@ -3666,7 +3672,7 @@ const app = {
             </div>
             <div style="display:flex; justify-content:space-between;">
                 <span><strong>Horário Saída:</strong> ${r.horario_saida ? r.horario_saida.substring(0, 5) : '-'}</span>
-                <span><strong>Duração Total:</strong> ${r.tempo_jornada_total_hm || r.duracao_estimada_hs + 'h'}${this.alertaJornadaRota(r)}</span>
+                <span><strong>Duração Total:</strong> ${this.pendenciaMalhaRota(original)&&!Number(r.duracao_estimada_hs) ? 'Pendente' : (r.tempo_jornada_total_hm || r.duracao_estimada_hs + 'h')}${this.alertaJornadaRota(r)}</span>
             </div>
         </div>`;
 
@@ -3696,6 +3702,10 @@ const app = {
             if (Array.isArray(lidas)) paradas = this.sanitizeObj(lidas);
         } catch (e) { }
 
+        const pendencia = this.pendenciaMalhaRota(original);
+        if (pendencia) {
+            html += `<li><strong>Cadastro pendente — não alocar.</strong><ul>${(pendencia.motivos || []).map(m => `<li>${this.sanitizeObj(String(m))}</li>`).join('')}</ul></li>`;
+        }
         if (paradas.length > 0) {
             let diaAtual = null;
             let diaCount = 0;
@@ -3709,12 +3719,12 @@ const app = {
                     </li>`;
                 }
                 const hr = p.hora ? p.hora.substring(0, 5) : '';
-                const temOffload = Number.isInteger(p.offload_minutos) && !!p.previsao_saida;
-                const saida = temOffload ? String(p.previsao_saida).substring(0, 16) : '';
+                const temOffload = Number.isInteger(p.offload_minutos);
+                const saida = temOffload && p.previsao_saida ? String(p.previsao_saida).substring(0, 16) : 'Pendente';
                 const detalhes = temOffload
                     ? `<br><span style="color:var(--text-muted);">${p.caixas_previstas} CXS · ${p.tipo_loja || 'Tipo informado'} · offload ${p.offload_minutos} min</span>` +
                       `<br><strong>Fim da descarga:</strong> ${saida}`
-                    : `<br><span style="color:var(--text-muted);">Offload ainda nao consolidado nesta rota</span>`;
+                    : `<br><span style="color:var(--text-muted);">${p.caixas_previstas ?? "—"} CXS · Offload pendente</span>`;
                 html += `<li style="margin-bottom:4px; position:relative; padding-left:15px; border-left:2px solid #10b981; margin-left:10px; font-size:11px;">
                     <i class="fa-solid fa-store" style="color:var(--text-muted);font-size:10px;"></i> <strong>${p.sigla}</strong> · chegada ${hr}
                     ${detalhes}
@@ -4452,8 +4462,9 @@ const app = {
             document.getElementById('rot-is-edit').value = '1';
             document.getElementById('rot-grupo').value = r.grupo_exigido;
             document.getElementById('rot-dia').value = r.dia_semana;
-            document.getElementById('rot-saida').value = (r.horario_saida || '').substring(0, 5);
-            document.getElementById('rot-duracao').value = r.duracao_estimada_hs;
+            const pendente = this.pendenciaMalhaRota(r);
+            document.getElementById('rot-saida').value = pendente && !Number(r.duracao_estimada_hs) ? '' : (r.horario_saida || '').substring(0, 5);
+            document.getElementById('rot-duracao').value = pendente && !Number(r.duracao_estimada_hs) ? '' : r.duracao_estimada_hs;
             document.getElementById('rot-situacao').value = r.situacao;
             document.getElementById('rot-pernoite').checked = r.is_pernoite == '1';
             document.getElementById('rot-restrito').checked = Number(r.is_restrito) === 1;

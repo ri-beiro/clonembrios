@@ -1,4 +1,4 @@
-/* V98.16: um clique para registrar, publicar e reescalar; recuperação explícita. */
+/* V98.19: um clique para registrar, publicar e reescalar; recuperação explícita. */
 (function(root, factory) {
     const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
@@ -178,7 +178,7 @@
                 const msg=document.createElement('p');msg.textContent=`${p.fase3||0}/${p.total||0} viagens concluídas · ${p.motoristas||0} com motorista · ${p.veiculos||0} com veículo · ${p.canceladas||0} canceladas · ${p.sem_motorista||0} sem motorista · ${p.sem_veiculo||0} sem veículo`;revLista.append(msg);}
             const ul=document.createElement('ul');for(const [k,v] of Object.entries(s)){const li=document.createElement('li');li.textContent=k.replaceAll('_',' ')+': '+v;ul.append(li);}revLista.append(ul);
             const problemas=r.bloqueios_globais||[];for(const m of problemas){const el=document.createElement('p');el.textContent=m;revLista.append(el);}
-            for(const [titulo,obj] of [['Rotas pendentes (não alocar)',r.pendentes||rel.pendentes||{}],['Avisos de recorrência e frota',r.avisos||rel.avisos||{}]]){
+            for(const [titulo,obj] of [['Rotas pendentes (não alocar; revisar cadastro)',r.pendentes||rel.pendentes||{}],['Avisos de recorrência e frota',r.avisos||rel.avisos||{}]]){
                 if(!Object.keys(obj).length)continue;const d=document.createElement('details'),sum=document.createElement('summary'),u=document.createElement('ul');sum.textContent=`${titulo}: ${Object.keys(obj).length}`;d.append(sum);for(const [id,m] of Object.entries(obj)){const li=document.createElement('li');li.textContent=id+': '+m.join('; ');u.append(li);}d.append(u);revLista.append(d);
             }
         };
@@ -193,8 +193,9 @@
             const atualizar=p=>{if(prog){prog.max=Math.max(1,p.total*3);prog.value=p.fase1+p.fase2+p.fase3;}if(msg)msg.textContent=`${p.fase3}/${p.total} viagens concluídas · ${p.motoristas||0} com motorista · ${p.veiculos||0} com veículo · ${p.canceladas||0} canceladas · ${p.sem_motorista||0} sem motorista · ${p.sem_veiculo||0} sem veículo`;};
             while(!r.concluido){
                 const p=r.progresso;
-                const etapa=p.fase1<p.total?'Preservando vínculos':p.fase2<p.total?'Recuperando motoristas':'Alocando veículos';
-                const teto=p.fase1===p.total&&p.fase2<p.total?8:20;limite=Math.min(teto,limite);
+                const fase=Number.isInteger(p.proxima_etapa)?p.proxima_etapa:(p.fase1<p.total?0:p.fase2<p.total?1:2);
+                const etapa=['Preservando vínculos','Recuperando motoristas','Recuperando veículos','Preparando novas viagens','Alocando motoristas das novas viagens','Alocando veículos das novas viagens'][fase]||'Replanejando';
+                const teto=fase%3===1?8:20;limite=Math.min(teto,limite);
                 revStatus.textContent=`${etapa} · ${p.fase3}/${p.total} concluídas · vínculos ${p.fase1}/${p.total} · motoristas ${p.fase2}/${p.total} · ${lotes} lotes nesta execução${lotes?' · último '+(ultimoMs/1000).toFixed(1)+' s':''}. Próximo lote: até ${limite}.`;
                 atualizar(p);barra.max=Math.max(1,p.total*3);barra.value=p.fase1+p.fase2+p.fase3;await pausaVisual();const inicio=performance.now();
                 let novo;
@@ -328,7 +329,7 @@
                 vigencia.min=d.data_banco;vigencia.value=d.data_banco;motivo.value='Atualização da malha operacional CDFT';
                 const dias=['Domingo','Segunda-feira','Terca-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sabado'];const campos={};
                 const select=vals=>{const el=document.createElement('select');el.className='input-modern';for(const v of ['',...vals]){const op=document.createElement('option');op.value=v;op.textContent=v||'A confirmar';el.append(op);}return el;};
-                for(const i of d.itens.filter(x=>x.tipo==='nova'&&!x.categorias.includes('MOD-AVI-FT'))){const row=document.createElement('div');const label=document.createElement('span'),p=d.propostas_cadastro?.[i.id]||{};label.textContent=`${i.id} · Entrega C · ${p.tipo_veiculo||'Tipo a revisar'} `;const dia=select(dias);dia.value=dias.includes(p.dia_sugerido)?p.dia_sugerido:'';dia.setAttribute('aria-label','Dia '+i.id);row.append(label,dia);novas.append(row);campos[i.id]={dia};}
+                for(const i of d.itens.filter(x=>(x.tipo==='nova'||(x.cadastro_pendente&&!x.dia_atual))&&!x.categorias.includes('MOD-AVI-FT'))){const row=document.createElement('div');const label=document.createElement('span'),p=d.propostas_cadastro?.[i.id]||{};label.textContent=`${i.id} · ${i.grupo_atual||'Entrega C'} · ${p.tipo_veiculo||'Tipo a revisar'} `;const dia=select(dias);dia.value=dias.includes(p.dia_sugerido)?p.dia_sugerido:'';dia.setAttribute('aria-label','Dia '+i.id);row.append(label,dia);novas.append(row);campos[i.id]={dia};}
                 registrar.disabled=false;registrar.onclick=()=>executar(async()=>{
                     if(!vigencia.value||motivo.value.trim().length<8){revStatus.textContent='Informe vigência e motivo da atualização.';return;}
                     const revisoes_rotas={};for(const [id,x] of Object.entries(campos)){if(x.dia.value)revisoes_rotas[id]={dia:x.dia.value,grupo:'Entrega C'};}

@@ -555,6 +555,12 @@ class RotasController {
                     $stmtAtual = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id = ? AND sigla_cd = ? LIMIT 1');
                     $stmtAtual->execute([$data['id'], $this->sigla_cd]);
                     $rotaAtual = $stmtAtual->fetch(PDO::FETCH_ASSOC);
+                    $paradasPendentes = json_decode((string)($rotaAtual['paradas_json'] ?? ''), true);
+                    if ($data['situacao'] === 'Ativa' && !empty($paradasPendentes[0]['malha_pendente_v9818'])) {
+                        http_response_code(409);
+                        echo json_encode(['status'=>'erro','msg'=>'Complete as pendências e publique uma revisão validada da malha antes de ativar esta rota.']);
+                        return;
+                    }
                     $camposOperacionais = ['grupo_exigido', 'dia_semana', 'situacao', 'horario_saida',
                         'duracao_estimada_hs', 'is_pernoite', 'is_restrito'];
                     $mudancasOperacionais = [];

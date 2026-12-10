@@ -30,7 +30,7 @@ final class MalhaV985Service {
             'escalas_futuras'=>(int)($vinculo['futuras']??0),'historico'=>(int)($vinculo['historico']??0),
             'motoristas_futuros'=>(int)($vinculo['motoristas_futuros']??0),'veiculos_futuros'=>(int)($vinculo['veiculos_futuros']??0),
             'veiculos_habilitados'=>(int)($frota['total']??0),'veiculos_disponiveis'=>(int)($frota['disponiveis']??0),
-            'pendencias'=>[],'mudancas'=>[],'paradas'=>[]];
+            'pendencias'=>[],'mudancas'=>[],'paradas'=>[],'lojas_sem_cadastro'=>[],'cadastro_pendente'=>false];
     }
 
     /** Entrada estrita, CXS exclusivamente de AG, valor original mantido. Nenhuma inferencia de recorrencia. */
@@ -91,7 +91,9 @@ final class MalhaV985Service {
         foreach($entrada as $id=>$item){
             $atual=$atuais[$id]??null;$r=$item['rota'];$cats=$item['categorias'];
             $linha=self::novaLinha($id,$atual,$vinculos[$id]??[],$frota[$id]??[]);
-            $linha['categorias']=$cats;$linha['paradas']=$r['paradas'];$linha['pendencias']=$item['pendencias'];
+            $linha['categorias']=$cats;$linha['paradas']=$r['paradas'];
+            $anteriores=json_decode((string)($atual['paradas_json']??''),true);
+            $linha['cadastro_pendente']=!empty($anteriores[0]['malha_pendente_v9818']);$linha['pendencias']=$item['pendencias'];
             $linha['dia_primeira']=$item['primeira']?self::DIAS[self::dia($item['primeira'])]:null;
             $linha['dia_ultima']=$item['ultima']?self::DIAS[self::dia($item['ultima'])]:null;
             $resumo['paradas']+=count($r['paradas']);$resumo['fracionarias_ag']+=$item['fracionarias'];$resumo['zeros_ag']+=$item['zeros'];
@@ -115,7 +117,7 @@ final class MalhaV985Service {
                 $tiposCompletos=true;
                 foreach($r['paradas'] as $p){
                     $cad=$cadastros[$p['sigla']]??null;
-                    if($cad===null){$linha['pendencias'][]='Loja '.$p['sigla'].': sem cadastro central de tipo/offload.';$tiposCompletos=false;}
+                    if($cad===null){$linha['lojas_sem_cadastro'][]=$p['sigla'];$linha['pendencias'][]='Loja '.$p['sigla'].': sem cadastro central de tipo/offload.';$tiposCompletos=false;}
                     elseif(!OffloadImportacaoService::permiteOffloadParada($cad,true)){$linha['pendencias'][]='Loja '.$p['sigla'].': tipo ou regra de offload não está ativo/completo.';$tiposCompletos=false;}
                 }
                 if($atual){
@@ -133,6 +135,24 @@ final class MalhaV985Service {
                     try{$offload=OffloadImportacaoService::calcularRota($r,$cadastros,true);$linha['offload_total_minutos']=$offload['offload_total'];$linha['offload_ultima_minutos']=$offload['offload_ultima'];$linha['paradas']=$offload['paradas'];}
                     catch(InvalidArgumentException $e){$linha['pendencias'][]=$e->getMessage();}
                 }
+                // Preserve each independently calculable stop even when another stop is incomplete.
+                if($offload===null)foreach($linha['paradas'] as &$parada){
+                    $parada['offload_minutos']=null;$parada['previsao_saida']=null;
+                    if(self::dataValida($parada['data'])&&preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/D',$parada['hora']))$parada['previsao_chegada']=$parada['data'].' '.$parada['hora'];
+                    $cad=$cadastros[$parada['sigla']]??null;
+                    if($cad){$parada['tipo_loja_id']=$cad['tipo_loja_id']??null;$parada['tipo_loja']=$cad['tipo_nome']??null;}
+                    if($cad&&($parada['caixas_previstas']??0)>0&&OffloadImportacaoService::permiteOffloadParada($cad,true)){
+                        try{
+                            if(isset($parada['previsao_chegada']))$parada=OffloadImportacaoService::calcularRota(['id'=>$id,'paradas'=>[$parada]],$cadastros,true)['paradas'][0];
+                            else{
+                                // Produtividade e CXS independem do horário de chegada. Não inventar chegada/saída.
+                                $cxs=OffloadImportacaoService::caixasDaColunaAG($parada,true,true);
+                                $parada['offload_minutos']=OffloadService::calcular($cxs,['ativo'=>1,'unidade'=>$cad['unidade'],'caixas_por_hora'=>$cad['caixas_por_hora'],'tempo_por_caixa'=>$cad['tempo_por_caixa'],'minutos_fixos'=>$cad['minutos_fixos']])['total_minutos'];
+                                $parada['regra_versao']=(int)$cad['regra_versao'];$parada['cadastro_versao']=(int)$cad['versao_registro'];
+                            }
+                        }catch(InvalidArgumentException $e){} // Full diagnosis retains the blocking reason.
+                    }
+                }unset($parada);
                 if($offload!==null&&empty($cachePend[$id])){
                     try{
                         $base=$calcular($r,$cache['dados']??[]);$total=(int)$base['tempo_jornada_total_minutos']+(int)$offload['offload_ultima'];
@@ -141,6 +161,9 @@ final class MalhaV985Service {
                         $base['tempo_jornada_total_minutos']=$total;$base['duracao_estimada_hs']=round($total/60,2);
                         $pernoite=DeslocamentoLocalService::detectarPernoite($base['primeira_loja_data'],$base['ultima_loja_data'],$base['duracao_estimada_hs']);
                         $base['is_pernoite']=$base['eh_pernoite_calculado']=$pernoite['eh_pernoite']?1:0;$base['qtd_dias_rota']=$pernoite['qtd_dias'];
+                        if($atual&&!empty($atual['is_pernoite'])&&empty($atual['eh_pernoite_calculado']))$base['is_pernoite']=1;
+                        if($base['is_pernoite'])$base['horario_saida']='00:00:00';
+                        $linha['horario_saida_proposto']=$base['horario_saida'];
                         $linha['acima_11h20']=$total>680;
                         if($total>680){$linha['pendencias'][]='Acima de 11h20: exigir revisão do plano de repouso antes de alocar.';$linha['horario_saida_proposto']=null;}
                         if($atual){

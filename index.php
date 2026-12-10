@@ -2279,7 +2279,7 @@ window.fetch = function(resource, config = {}) {
 <?php endif; ?>
 <?php if (in_array('view-rotas', $rotasPermitidas, true)): ?>
 <dialog id="modal-malha-v985" class="mb-publicacoes" aria-labelledby="malha-v985-titulo" style="width:min(1380px,calc(100vw - 24px));margin:auto">
-    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.16</h3><p>Diagnóstico, publicação operacional e replanejamento por lotes.</p></div></header>
+    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.19</h3><p>Diagnóstico, publicação operacional e replanejamento por lotes.</p></div></header>
     <p data-malha-status role="status" aria-live="polite"></p>
     <div data-malha-processamento>
         <p data-malha-arquivo style="overflow-wrap:anywhere"></p>
@@ -2316,8 +2316,8 @@ window.fetch = function(resource, config = {}) {
     <div data-malha-rodape><button type="button" class="btn btn-secondary" data-malha-download disabled>Baixar diagnóstico JSON</button><form method="dialog"><button class="btn btn-primary" type="submit" data-malha-fechar>Fechar</button></form></div>
 </dialog>
 <?php endif; ?>
-<script src="js/malha-v985.js?v=98.16"></script>
-<script src="js/app.js?v=98.10-malha-hf1"></script>
+<script src="js/malha-v985.js?v=98.19"></script>
+<script src="js/app.js?v=98.19"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=13"></script>
 <?php endif; ?>
