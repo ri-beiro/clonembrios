@@ -4579,13 +4579,13 @@ const app = {
         document.getElementById('backdrop').classList.remove('open');
     },
 
-    showToast(msg, type = 'success') {
+    showToast(msg, type = 'success', duracaoMs = 4500) {
         const t = document.createElement('div');
         t.className = `toast ${type === 'error' ? 'error' : type === 'warning' ? 'warning' : ''}`.trim();
         t.setAttribute('role', type === 'error' ? 'alert' : 'status');
         t.innerText = this.mensagemOperacional(msg);
         document.getElementById('toast-container').appendChild(t);
-        setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, 4500);
+        setTimeout(() => { if (t.parentNode) t.parentNode.removeChild(t); }, duracaoMs);
     },
 
     // ─── GANTT HORÁRIO DIÁRIO (Restaurado V2) ──────────────────────────────
@@ -5504,12 +5504,17 @@ const app = {
         rows += data.veiculos.map(v => {
             const id = Number(v.id);
             const conflitos = (data.conflitos || []).filter(c => Number(c.id_veiculo) === id);
+            const paradaAtiva = (data.paradas || []).find(p => Number(p.id_veiculo) === id
+                && String(p.data_inicio) <= agoraLocal && String(p.data_fim) > agoraLocal);
+            const situacaoTexto = paradaAtiva
+                ? `${paradaAtiva.tipo_parada === 'Emergencia' ? 'EM EMERGÊNCIA' : 'EM MANUTENÇÃO'} até ${String(paradaAtiva.data_fim).slice(8, 10)}/${String(paradaAtiva.data_fim).slice(5, 7)} ${String(paradaAtiva.data_fim).slice(11, 16)}`
+                : '';
             const celulasDia = dias.map(dia => {
                 const celula = celulas.get(`${id}|${dia}`) || {escalas: [], paradas: []};
                 return `<td class="day-cell mb-week-cell ${dia === hoje ? 'today-col' : ''}">${this._timelineFrotaSemanal(celula, dia, id, editar, hoje, agoraLocal)}</td>`;
             }).join('');
             return `<tr><th class="mot-col" scope="row"><div class="mot-info">
-                <div class="mot-details"><strong>${escHtml(v.placa)}</strong><span>${escHtml(v.tipo_descricao || '')} · ${escHtml(v.status)}</span>
+                <div class="mot-details"><strong>${escHtml(v.placa)}</strong><span>${escHtml(v.tipo_descricao || '')} · ${paradaAtiva ? `<b class="text-danger" title="${escHtml(paradaAtiva.motivo || '')}">${escHtml(situacaoTexto)}</b>` : escHtml(v.status)}</span>
                 ${conflitos.length ? `<span class="text-danger" title="${escHtml(conflitos.map(c => [c.tipo, c.id_escala].filter(Boolean).join(' #')).join(' · '))}">
                     ${conflitos.length} conflito(s) no período</span>` : ''}
                 </div>
@@ -5573,12 +5578,15 @@ const app = {
             const res = await fetch(`${this.API_URL}/veiculos_paradas/salvar`, {method:'POST', body:JSON.stringify(payload)});
             const result = await res.json();
             if (!res.ok || result.status !== 'sucesso') throw Object.assign(new Error(result.msg || 'Falha ao salvar parada.'), {payload: result});
-            this.showToast(result.msg || 'Parada registrada.');
             if (Array.isArray(result.realocacao) && result.realocacao.length) {
-                this._mostrarRealocacaoParada(result);
+                const pendentes = result.realocacao.filter(v => v.situacao !== 'realocada')
+                    .map(v => `${v.id_rota || '#' + v.id} (${String(v.data_escala || '').slice(8, 10)}/${String(v.data_escala || '').slice(5, 7)})`);
+                this.showToast((result.msg || 'Parada registrada.')
+                    + (pendentes.length ? ` Sem veículo: ${pendentes.join(', ')}.` : ''), pendentes.length ? 'warning' : 'success', 12000);
             } else {
-                this.fecharDrawer('modal-parada-veiculo');
+                this.showToast(result.msg || 'Parada registrada.');
             }
+            this.fecharDrawer('modal-parada-veiculo');
             this.carregarFrota();
         } catch (error) {
             this._mostrarImpactoFrota('parada-impacto', error);
@@ -5592,27 +5600,22 @@ const app = {
                 botao.className = 'btn btn-primary';
                 botao.style.marginTop = '8px';
                 botao.textContent = `Registrar parada e realocar ${afetadas.length} viagem(ns)`;
-                botao.addEventListener('click', () => this.salvarParadaVeiculo(null, true));
+                botao.addEventListener('click', async () => {
+                    if (botao.disabled) return;
+                    botao.disabled = true;
+                    botao.textContent = `Realocando ${afetadas.length} viagem(ns)… aguarde, pode levar até 1 minuto`;
+                    botao.setAttribute('aria-busy', 'true');
+                    try { await this.salvarParadaVeiculo(null, true); } finally {
+                        if (botao.isConnected) { botao.disabled = false; botao.removeAttribute('aria-busy');
+                            botao.textContent = `Registrar parada e realocar ${afetadas.length} viagem(ns)`; }
+                    }
+                });
                 alvo.append(aviso, botao);
             }
             this.showToast(error.message, 'error');
         } finally {
             finalizar();
         }
-    },
-
-    _mostrarRealocacaoParada(result) {
-        const alvo = document.getElementById('parada-impacto');
-        if (!alvo) return;
-        alvo.textContent = result.msg || '';
-        const lista = document.createElement('ul');
-        for (const v of result.realocacao) {
-            const item = document.createElement('li');
-            const destino = v.situacao === 'realocada' ? `nova placa ${v.placa}` : 'sem veículo disponível (pendente)';
-            item.textContent = `#${v.id} · ${v.id_rota || 'Rota'} · ${v.inicio || v.data_escala} → ${destino}`;
-            lista.appendChild(item);
-        }
-        alvo.appendChild(lista);
     },
 
     async excluirParadaVeiculo() {

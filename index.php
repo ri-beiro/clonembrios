@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=98.2-frota">
+    <link rel="stylesheet" href="css/style.css?v=98.22.2">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -2346,7 +2346,7 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/app.js?v=98.22.1"></script>
+<script src="js/app.js?v=98.22.2"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>

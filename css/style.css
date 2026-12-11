@@ -1555,3 +1555,8 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 #view-gantt-veiculos .mb-week-ruler span:last-child { justify-content:flex-end; }
 #view-gantt-veiculos td.mb-week-cell { height:88px; min-height:88px; }
 #view-gantt-veiculos .frota-week-empty { display:block; text-align:center; color:var(--text-muted); font-size:10px; padding:30px 4px 0; }
+
+/* V98.22.2: cabeçalho de dias/horas da Escala da Frota acompanha a rolagem. */
+#view-gantt-veiculos #gantt-veic-wrap { max-height: calc(100vh - 150px); overflow: auto; }
+#view-gantt-veiculos #gantt-veic-head th { position: sticky; top: 0; z-index: 30; background: var(--bg-elevated, var(--bg-surface)); }
+#view-gantt-veiculos #gantt-veic-head th.mot-col { left: 0; z-index: 31; }
