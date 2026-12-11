@@ -5555,8 +5555,8 @@ const app = {
         target.appendChild(lista);
     },
 
-    async salvarParadaVeiculo(e) {
-        e.preventDefault();
+    async salvarParadaVeiculo(e, realocar = false) {
+        e?.preventDefault?.();
         const payload = {
             id: document.getElementById('parada-id').value,
             id_veiculo: document.getElementById('parada-veiculo').value,
@@ -5565,6 +5565,7 @@ const app = {
             data_fim: document.getElementById('parada-fim').value,
             motivo: document.getElementById('parada-motivo').value
         };
+        if (realocar) payload.realocar = true;
         const finalizar = this._iniciarSalvamento('form-parada-veiculo');
         if (!finalizar) return;
         try {
@@ -5573,14 +5574,45 @@ const app = {
             const result = await res.json();
             if (!res.ok || result.status !== 'sucesso') throw Object.assign(new Error(result.msg || 'Falha ao salvar parada.'), {payload: result});
             this.showToast(result.msg || 'Parada registrada.');
-            this.fecharDrawer('modal-parada-veiculo');
+            if (Array.isArray(result.realocacao) && result.realocacao.length) {
+                this._mostrarRealocacaoParada(result);
+            } else {
+                this.fecharDrawer('modal-parada-veiculo');
+            }
             this.carregarFrota();
         } catch (error) {
             this._mostrarImpactoFrota('parada-impacto', error);
+            const afetadas = error?.payload?.escalas_afetadas;
+            const alvo = document.getElementById('parada-impacto');
+            if (!realocar && !payload.id && Array.isArray(afetadas) && afetadas.length && alvo) {
+                const aviso = document.createElement('p');
+                aviso.textContent = 'Se o veículo quebrou ou vai parar, o sistema pode registrar a parada e passar essas viagens para outras placas habilitadas e livres. Viagem sem placa disponível fica pendente de veículo.';
+                const botao = document.createElement('button');
+                botao.type = 'button';
+                botao.className = 'btn btn-primary';
+                botao.style.marginTop = '8px';
+                botao.textContent = `Registrar parada e realocar ${afetadas.length} viagem(ns)`;
+                botao.addEventListener('click', () => this.salvarParadaVeiculo(null, true));
+                alvo.append(aviso, botao);
+            }
             this.showToast(error.message, 'error');
         } finally {
             finalizar();
         }
+    },
+
+    _mostrarRealocacaoParada(result) {
+        const alvo = document.getElementById('parada-impacto');
+        if (!alvo) return;
+        alvo.textContent = result.msg || '';
+        const lista = document.createElement('ul');
+        for (const v of result.realocacao) {
+            const item = document.createElement('li');
+            const destino = v.situacao === 'realocada' ? `nova placa ${v.placa}` : 'sem veículo disponível (pendente)';
+            item.textContent = `#${v.id} · ${v.id_rota || 'Rota'} · ${v.inicio || v.data_escala} → ${destino}`;
+            lista.appendChild(item);
+        }
+        alvo.appendChild(lista);
     },
 
     async excluirParadaVeiculo() {

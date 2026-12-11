@@ -76,7 +76,7 @@ if (empty($_SESSION['csrf_token'])) {
     <!-- SheetJS para upload de Excel (Local) -->
     <script src="js/xlsx.full.min.js"></script>
     <?php endif; ?>
-    <link rel="stylesheet" href="css/modais-v9821.css?v=98.21">
+    <link rel="stylesheet" href="css/modais-v9821.css?v=98.22.1">
 
 </head>
 <body data-perfil="<?= $navEsc(getPerfil()) ?>">
@@ -2346,7 +2346,7 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/app.js?v=98.22"></script>
+<script src="js/app.js?v=98.22.1"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>

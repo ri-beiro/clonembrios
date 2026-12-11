@@ -266,6 +266,11 @@ class VeiculoAlocacaoController
             throw new DomainException('Paradas iniciadas são preservadas; correções históricas requerem revisão da trilha.');
         }
         $afetadas = $this->frota->impactos($idVeiculo, $inicioSql, $fimSql);
+        $realocar = ($data['realocar'] ?? false) === true;
+        if ($afetadas && $realocar && $id === null) {
+            $this->registrarParadaRealocando($nova, $afetadas, $motivo);
+            return;
+        }
         if ($afetadas) {
             $this->db->rollBack();
             $this->responder(409, ['status'=>'erro',
@@ -287,6 +292,54 @@ class VeiculoAlocacaoController
         $this->db->commit();
         $this->responder(200, ['status'=>'sucesso', 'id'=>$id,
             'msg'=>$anterior ? 'Parada atualizada.' : 'Parada registrada.']);
+    }
+
+    /**
+     * Quebra/manutenção com viagens já reservadas: grava a parada e, na mesma
+     * transação, troca cada viagem afetada por outra placa habilitada e livre.
+     * Sem placa disponível, a viagem fica sem veículo (pendente). Se alguma
+     * viagem não puder ser liberada, nada é gravado.
+     */
+    private function registrarParadaRealocando(array $nova, array $afetadas, ?string $motivo): void
+    {
+        $idVeiculo = $nova['id_veiculo'];
+        $stmt = $this->db->prepare('INSERT INTO veiculos_paradas_mbescala (id_veiculo,tipo_parada,data_inicio,data_fim,motivo) VALUES (?,?,?,?,?)');
+        $stmt->execute([$idVeiculo, $nova['tipo_parada'], $nova['data_inicio'], $nova['data_fim'], $motivo]);
+        $id = (int)$this->db->lastInsertId();
+        $texto = 'Parada do veículo: ' . ($motivo ?? $nova['tipo_parada']);
+        $resultado = [];
+        foreach ($afetadas as $viagem) {
+            $idEscala = (int)$viagem['id'];
+            $item = ['id' => $idEscala, 'id_rota' => $viagem['id_rota'], 'data_escala' => $viagem['data_escala'],
+                'inicio' => $viagem['inicio'], 'fim' => $viagem['fim']];
+            $cand = $this->frota->candidatos($idEscala);
+            foreach ($cand['veiculos'] ?? [] as $veiculo) {
+                if ((int)$veiculo['id'] === $idVeiculo) continue;
+                $troca = $this->engine->alocarVeiculoSeparado($idEscala, (int)$veiculo['id'], $viagem['data_escala']);
+                if (($troca['status'] ?? null) === 'sucesso') {
+                    $item += ['situacao' => 'realocada', 'id_veiculo' => (int)$veiculo['id'], 'placa' => $veiculo['placa']];
+                    break;
+                }
+            }
+            if (!isset($item['situacao'])) {
+                $sem = $this->engine->desalocarVeiculoSeparado($idEscala, $texto);
+                if (($sem['status'] ?? null) !== 'sucesso') {
+                    $this->db->rollBack();
+                    $this->responder(409, ['status' => 'erro',
+                        'msg' => 'A viagem #' . $idEscala . ' não pôde ser liberada (' . ($sem['msg'] ?? 'falha') . '). Nada foi gravado.',
+                        'escalas_afetadas' => $afetadas]);
+                    return;
+                }
+                $item['situacao'] = 'sem_veiculo';
+            }
+            $resultado[] = $item;
+        }
+        $this->frota->auditar($idVeiculo, 'parada_criada', null, ['id' => $id] + $nova + ['realocacao' => $resultado], $motivo, $id);
+        $this->db->commit();
+        $realocadas = count(array_filter($resultado, fn ($r) => $r['situacao'] === 'realocada'));
+        $pendentes = count($resultado) - $realocadas;
+        $this->responder(200, ['status' => 'sucesso', 'id' => $id, 'realocacao' => $resultado,
+            'msg' => "Parada registrada. {$realocadas} viagem(ns) realocada(s)" . ($pendentes ? ", {$pendentes} sem veículo disponível (ficaram pendentes)." : '.')]);
     }
 
     public function processDelete($action): void
