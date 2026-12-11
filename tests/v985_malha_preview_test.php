@@ -44,7 +44,7 @@ $bad=MalhaV985Service::preparar(input([r('MISS',[p('A','2026-12-07','08:00:00',n
 check($bad['MISS']['inaptas']&&$bad['MISS']['rota']['paradas'][0]['caixas_previstas']===null,'AG ausente não usa cadastro central');
 // Conferir fonte da rota de diagnóstico sem depender de MySQL.
 $src=file_get_contents(__DIR__.'/../api/controllers/RotasController.php');
-$inicio=strpos($src,'private function diagnosticoMalhaV985');$fim=strpos($src,'public function processRequest',$inicio);$trecho=substr($src,$inicio,$fim-$inicio);
+$metodo=new ReflectionMethod(RotasController::class,'diagnosticoMalhaV985');$trecho=implode("\n",array_slice(file($metodo->getFileName()),$metodo->getStartLine()-1,$metodo->getEndLine()-$metodo->getStartLine()+1));
 check(!preg_match('/(?:INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM|->commit\()/i',$trecho),'endpoint sem comandos de gravação');
 check(str_contains($src,'$this->diagnosticoMalhaV985($data);')&&str_contains($src,'array_key_exists(\'diagnostico_malha_v985\''),'diagnóstico isolado antes da importação antiga');
 if(isset($argv[1])){

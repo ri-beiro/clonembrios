@@ -4,14 +4,30 @@ require_once __DIR__ . '/../services/LojaCadastroService.php';
 class LojasController {
     private LojaCadastroService $service;
     private string $perfil;
+    private PDO $db;
+    private string $cd;
 
     public function __construct(string $sigla_cd, string $perfil) {
-        $this->service = new LojaCadastroService((new Database())->getConnection(), $sigla_cd);
+        $this->db=(new Database())->getConnection();$this->cd=$sigla_cd;
+        $this->service = new LojaCadastroService($this->db, $sigla_cd);
         $this->perfil = $perfil;
     }
 
     public function processRequest(string $action): void {
         try {
+            if(in_array($action,['referencias_v9820','salvar_referencia_v9820'],true)){
+                if($this->perfil!=='admin'||$this->cd!=='CDFT'){http_response_code(403);echo json_encode(['status'=>'erro','msg'=>'Base direcional exclusiva da administração CDFT.']);return;}
+                require_once __DIR__.'/../services/ReferenciasDeslocamentoV9820.php';
+                $svc=new ReferenciasDeslocamentoV9820($this->db,$this->cd);
+                try{
+                    if($action==='referencias_v9820'&&$_SERVER['REQUEST_METHOD']==='GET')$r=$svc->listar();
+                    elseif($action==='salvar_referencia_v9820'&&$_SERVER['REQUEST_METHOD']==='POST'){$d=json_decode(file_get_contents('php://input'),true);if(!is_array($d))throw new InvalidArgumentException('Dados inválidos.');$r=$svc->salvar($d,(int)($_SESSION['user_id']??0));}
+                    else{http_response_code(405);echo json_encode(['status'=>'erro','msg'=>'Método inválido.']);return;}
+                    echo json_encode($r,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+                }catch(PDOException $e){if((int)($e->errorInfo[1]??0)===1146){http_response_code(409);echo json_encode(['status'=>'erro','msg'=>'Base direcional ainda não instalada. Solicite a migration V98.20 ao administrador.']);return;}throw $e;}
+                catch(DomainException $e){http_response_code(409);echo json_encode(['status'=>'erro','msg'=>$e->getMessage()]);}
+                return;
+            }
             if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'listar') {
                 echo json_encode($this->service->listar(), JSON_UNESCAPED_UNICODE);
                 return;

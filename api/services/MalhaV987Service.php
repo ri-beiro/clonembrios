@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/FrotaCompatibilidadeV9820.php';
 require_once __DIR__.'/MalhaV985Service.php';
 
 /** Revisao persistida e ativacao atomica. V987 nao migra referencias historicas. */
@@ -30,7 +31,7 @@ final class MalhaV987Service {
                 }
                 if($coerente&&count($datas)===1)$dia=reset($datas);
             }
-            $out[$i['id']]=['grupo'=>$i['tipo']==='nova'?'Entrega C':($i['grupo_atual']??$i['grupo_proposto']??null),
+            $out[$i['id']]=['grupo'=>$i['tipo']==='nova'?(FrotaCompatibilidadeV9820::grupoCategoria($cats)??'Entrega C'):($i['grupo_atual']??$i['grupo_proposto']??null),
                 'tipo_veiculo'=>$tipo,'dia_sugerido'=>$dia,'categoria_status'=>$i['tipo']==='terceirizada'?'terceirizada':($i['tipo']==='ausente'?'ausente':($tipo?'correspondencia_direta':'revisar'))];
         }
         return $out;
@@ -41,8 +42,8 @@ final class MalhaV987Service {
         $revisoes=$fonte['revisoes_rotas']??[];
         if(!is_array($revisoes))throw new InvalidArgumentException('Revisões de rotas inválidas.');
         foreach($revisoes as $id=>&$r){
-            if(!isset($novas[$id])||!is_array($r)||!in_array($r['dia']??null,self::DIAS,true)||(($r['grupo']??'Entrega C')!=='Entrega C'))throw new InvalidArgumentException('Dia ou grupo inválido para nova rota.');
-            $r=['dia'=>$r['dia'],'grupo'=>'Entrega C'];
+            if(!isset($novas[$id])||!is_array($r)||!in_array($r['dia']??null,self::DIAS,true)||(($r['grupo']??$propostas[$id]['grupo'])!==$propostas[$id]['grupo']))throw new InvalidArgumentException('Dia ou grupo inválido para nova rota.');
+            $r=['dia'=>$r['dia'],'grupo'=>$propostas[$id]['grupo']];
         }unset($r);
         $fonte['revisoes_rotas']=$revisoes;$fonte['propostas_cadastro']=$propostas;return $fonte;
     }

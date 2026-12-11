@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../services/ClassificacaoRota.php';
+require_once __DIR__ . '/../services/RegularizacaoMalhaV9820.php';
 /**
  * RotasController.php — MBEscala V2.6 (Multi-CD)
  * Todas as queries filtradas por sigla_cd.
@@ -211,10 +212,11 @@ class RotasController {
 
     /** Mesmo cálculo para diagnóstico, revisão e ativação. Sem chamadas externas. */
     private function carregarFontesMalha(array $entrada, bool $travar): array {
-            $rotas = array_values(array_map(static fn($item) => $item['rota'], $entrada));
             $stmt = $this->conn->prepare('SELECT * FROM rotas_mbescala WHERE sigla_cd=? ORDER BY id' . ($travar ? ' FOR UPDATE' : ''));
             $stmt->execute([$this->sigla_cd]);
             $atuais = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+            $entrada=RegularizacaoMalhaV9820::aplicarEntrada($entrada,$atuais);
+            $rotas=array_values(array_map(static fn($item)=>$item['rota'],$entrada));
             if ($travar) {
                 $lock = $this->conn->prepare("SELECT e.id FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota WHERE r.sigla_cd=? FOR UPDATE");
                 $lock->execute([$this->sigla_cd]); $lock->fetchAll(PDO::FETCH_COLUMN);
@@ -246,12 +248,12 @@ class RotasController {
                 . implode(',',array_fill(0,count($ids),'?')) . ')' . ($travar ? ' FOR UPDATE' : ''));
             $stmt->execute(array_merge([$this->sigla_cd],$ids));
             $outros = array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN),true);
-            return [$atuais,$vinculos,$frota,$cache,$cadastros,$outros];
+            return [$atuais,$vinculos,$frota,$cache,$cadastros,$outros,$entrada];
     }
 
     private function montarDiagnosticoMalha(array $entrada, bool $travar): array {
             $fontes=$this->carregarFontesMalha($entrada,$travar);
-            [$atuais,$vinculos,$frota,$cache,$cadastros,$outros]=$fontes;
+            [$atuais,$vinculos,$frota,$cache,$cadastros,$outros,$entrada]=$fontes;
             $resultado = MalhaV985Service::analisar($entrada, $atuais, $vinculos, $frota, $cache, $cadastros,
                 static fn($rota,$dados) => self::calcularPlanosImportacao([$rota],$dados)[$rota['id']]);
             foreach ($resultado['itens'] as &$item) {
@@ -274,6 +276,7 @@ class RotasController {
         try {
             $svc = new MalhaV987Service($this->conn,$this->sigla_cd);
             $operacional=new MalhaV9811Service($this->conn,$this->sigla_cd);
+            if ($acao === 'malha_v9820_fonte') { $q=$this->conn->prepare('SELECT id,fonte,hash_fonte FROM malha_revisoes_mbescala WHERE sigla_cd=? AND ativado_em IS NOT NULL ORDER BY id DESC LIMIT 1');$q->execute([$this->sigla_cd]);$r=$q->fetch(PDO::FETCH_ASSOC);if(!$r)throw new InvalidArgumentException('Nenhuma fonte publicada neste CD.');$f=json_decode($r['fonte'],true,512,JSON_THROW_ON_ERROR);if(!hash_equals($r['hash_fonte'],MalhaV987Service::hash($f)))throw new RuntimeException('Fonte inconsistente.');echo MalhaV987Service::json(['status'=>'sucesso','revisao'=>(int)$r['id'],'rotas'=>$f['rotas']]);return; }
             if ($acao === 'malha_v987_listar') { echo MalhaV987Service::json(['status'=>'sucesso','revisoes'=>$svc->listar()]); return; }
             if ($acao === 'malha_v987_backup') { $id=filter_var($_GET['id']??null,FILTER_VALIDATE_INT); if(!$id)throw new InvalidArgumentException('Revisão inválida.'); echo MalhaV987Service::json(['status'=>'sucesso','backup'=>$svc->obter($id)]);return; }
             $raw=file_get_contents('php://input',false,null,0,5*1024*1024+1);
@@ -374,9 +377,32 @@ class RotasController {
         }
     }
 
+    private function regularizarV9820(string $acao):void {
+        if($this->sigla_cd!=='CDFT'||$this->perfil!=='admin'){http_response_code(403);echo json_encode(['status'=>'erro','msg'=>'Acesso restrito.']);return;}
+        require_once __DIR__.'/../services/MalhaV987Service.php';
+        try{
+            $post=$acao==='regularizar_v9820';$dados=$post?json_decode(file_get_contents('php://input'),true,512,JSON_THROW_ON_ERROR):[];
+            $id=$post?($dados['id']??''):($_GET['id']??'');
+            if(!is_string($id)||!preg_match('/^[A-Z0-9_-]{1,50}$/D',$id))throw new InvalidArgumentException('Rota inválida.');
+            $fn=function()use($id,$post,$dados){
+                if($post){$q=$this->conn->prepare('SELECT id_revisao FROM malha_publicacao_operacional_mbescala WHERE sigla_cd=? AND concluido_em IS NULL LIMIT 1 FOR UPDATE');$q->execute([$this->sigla_cd]);if($q->fetchColumn())throw new DomainException('Conclua o replanejamento anterior.');}
+                $q=$this->conn->prepare('SELECT * FROM rotas_mbescala WHERE id=? AND sigla_cd=?'.($post?' FOR UPDATE':''));$q->execute([$id,$this->sigla_cd]);$r=$q->fetch(PDO::FETCH_ASSOC);
+                if(!$r||$r['situacao']!=='Inativa'||empty(RegularizacaoMalhaV9820::paradas($r)[0]['malha_pendente_v9818']))throw new DomainException('Rota pendente não encontrada.');
+                if(!$post)return RegularizacaoMalhaV9820::formulario($r);
+                $ator=(int)($_SESSION['user_id']??0);if($ator<1)throw new DomainException('Sessão inválida.');
+                $p=RegularizacaoMalhaV9820::montarRascunho($r,$dados,$ator);
+                $q=$this->conn->prepare("UPDATE rotas_mbescala SET paradas_json=? WHERE id=? AND sigla_cd=? AND situacao='Inativa'");$q->execute([MalhaV987Service::json($p),$id,$this->sigla_cd]);
+                return ['status'=>'sucesso','msg'=>'Correções salvas. A rota permanece pendente até nova revisão validada.'];
+            };
+            $r=$post?(new MalhaV987Service($this->conn,$this->sigla_cd))->serializar($fn):$fn();echo json_encode($r,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        }catch(InvalidArgumentException|JsonException $e){http_response_code(422);echo json_encode(['status'=>'erro','msg'=>$e->getMessage()]);}
+        catch(DomainException $e){http_response_code(409);echo json_encode(['status'=>'erro','msg'=>$e->getMessage()]);}
+        catch(Throwable $e){error_log('[V9820/Regularizacao] '.get_class($e));http_response_code(409);echo json_encode(['status'=>'erro','msg'=>'Regularização não confirmada. Confira o estado e tente novamente.']);}
+    }
     public function processRequest($action) {
         $method = $_SERVER['REQUEST_METHOD'];
-        if (($method === 'POST' && in_array($action,['malha_v987_registrar','malha_v987_ativar'],true)) || ($method === 'GET' && in_array($action,['malha_v987_listar','malha_v987_backup'],true))) { $this->malhaV987($action); return; }
+        if(($method==='GET'&&$action==='rascunho_v9820')||($method==='POST'&&$action==='regularizar_v9820')){$this->regularizarV9820($action);return;}
+        if (($method === 'POST' && in_array($action,['malha_v987_registrar','malha_v987_ativar'],true)) || ($method === 'GET' && in_array($action,['malha_v987_listar','malha_v987_backup','malha_v9820_fonte'],true))) { $this->malhaV987($action); return; }
 
         if ($method === 'GET') {
             if ($action === 'listar') {

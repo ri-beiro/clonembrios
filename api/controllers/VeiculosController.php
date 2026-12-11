@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../services/FrotaCompatibilidadeV9820.php';
 /**
  * VeiculosController.php — MBEscala V2.6
  * Consolidado: Gerencia frota (CRUD + rotas permitidas) + Tipos de Veículo.
@@ -166,8 +167,9 @@ class VeiculosController {
                         }
                     }
 
+                    $novosVinculos=$anterior===null?FrotaCompatibilidadeV9820::novoVeiculo($this->conn,$this->sigla_cd,(int)$veiculo_id):0;
                     $this->conn->commit();
-                    echo json_encode(['status' => 'sucesso', 'msg' => 'Veículo salvo com sucesso.']);
+                    echo json_encode(['status' => 'sucesso', 'msg' => 'Veículo salvo com sucesso.', 'vinculos_automaticos'=>$novosVinculos]);
                 } catch (Throwable $e) {
                     if ($this->conn->inTransaction()) $this->conn->rollBack();
                     $http = $e instanceof OutOfBoundsException ? 404 : ($e instanceof DomainException ? 409 : ($e instanceof InvalidArgumentException ? 422 : 500));

@@ -4452,11 +4452,43 @@ const app = {
         this.openDrawer('modal-rota');
     },
 
+    async regularizarRotaV9820(id) {
+        try {
+            const res=await fetch(`${this.API_URL}/rotas/rascunho_v9820?id=${encodeURIComponent(id)}`);
+            const d=await res.json(); if(!res.ok||d.status!=='sucesso')throw new Error(d.msg||'Cadastro indisponível.');
+            const dlg=document.getElementById('modal-regularizacao-v9820'), form=dlg.querySelector('form'), lista=dlg.querySelector('[data-reg-paradas]');
+            dlg.querySelector('[data-reg-titulo]').textContent=`Regularizar ${d.id}`;
+            dlg.querySelector('[data-reg-motivos]').textContent=(d.motivos||[]).join(' · ');
+            const dia=dlg.querySelector('[data-reg-dia]'), grupo=dlg.querySelector('[data-reg-grupo]'), liberar=dlg.querySelector('[data-reg-liberar]');
+            dia.value=d.dia||'';grupo.value=d.grupo||'';liberar.checked=!!d.liberar;lista.replaceChildren();
+            const campos=[];
+            for(const p of d.paradas){
+                const box=document.createElement('fieldset');box.style.margin='10px 0';box.style.padding='10px';
+                const legend=document.createElement('legend');legend.textContent=`${p.sigla} · linha ${p.linha??'—'}`;box.append(legend);
+                const original=document.createElement('p');original.textContent=`Fonte registrada: ${p.original.dia_entrega||'—'} · ${p.original.data||'—'} · ${p.original.hora||'—'} · ${p.original.endereco||'—'}`;box.append(original);
+                const criar=(nome,campo,tipo)=>{const label=document.createElement('label');label.textContent=nome;label.style.display='block';const el=document.createElement('input');el.type=tipo;el.className='input-modern';el.value=p.valores[campo]??'';if(tipo==='time')el.step='1';if(campo==='endereco')el.maxLength=300;label.append(el);box.append(label);return el;};
+                const data=criar('Data de entrega','data','date'),hora=criar('Horário de entrega','hora','time'),end=criar('Endereço de entrega','endereco','text');
+                const label=document.createElement('label');label.textContent='Dia de entrega';const marcador=document.createElement('select');marcador.className='input-modern';
+                for(const v of ['','DOM','2F','3F','4F','5F','6F','SAB']){const op=document.createElement('option');op.value=v;op.textContent=v||'Pendente';marcador.append(op);}marcador.value=p.valores.dia_entrega||'';label.append(marcador);box.append(label);lista.append(box);campos.push({p,data,hora,end,marcador});
+            }
+            const msg=dlg.querySelector('[data-reg-msg]');msg.textContent='';form.onsubmit=async e=>{
+                e.preventDefault();const submit=form.querySelector('button[type=submit]');if(submit.disabled)return;submit.disabled=true;msg.textContent='Salvando correções...';
+                try{const payload={id:d.id,token:d.token,dia:dia.value,grupo:grupo.value,liberar:liberar.checked,paradas:campos.map(({p,data,hora,end,marcador})=>({chave:p.chave,data:data.value,hora:hora.value,endereco:end.value,dia_entrega:marcador.value}))};
+                    const r=await fetch(`${this.API_URL}/rotas/regularizar_v9820`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const out=await r.json();if(!r.ok||out.status!=='sucesso')throw new Error(out.msg||'Gravação não confirmada.');
+                    dlg.close();this.showToast(out.msg);await this.loadRotas();
+                }catch(e){msg.textContent=e.message;}finally{submit.disabled=false;}
+            };
+            if(!dlg.open)dlg.showModal();
+            dlg.querySelector('.reg-corpo').scrollTop=0;
+        }catch(e){this.showToast(e.message,'error');}
+    },
+
     async editarRota(id) {
         const res = await fetch(`${this.API_URL}/rotas/listar`);
         const items = await res.json();
         const r = items.find(x => x.id === id);
         if (r) {
+            if(this.pendenciaMalhaRota(r)&&r.situacao==='Inativa'&&this.session.sigla_cd==='CDFT')return this.regularizarRotaV9820(id);
             document.getElementById('rot-id').value = r.id;
             document.getElementById('rot-id').readOnly = true;
             document.getElementById('rot-is-edit').value = '1';
@@ -4533,9 +4565,7 @@ const app = {
         if ((ownerView && !this._canOpenView(ownerView)) || (ownerProfile && this.session.perfil_acesso !== ownerProfile)) return;
         drawer.classList.add('open');
         document.getElementById('backdrop').classList.add('open');
-        if(drawer.classList.contains('rota-modal-central')) {
-            const corpo=drawer.querySelector('.offcanvas-body'); if(corpo)corpo.scrollTop=0;
-        }
+        const corpo=drawer.querySelector('.offcanvas-body'); if(corpo)corpo.scrollTop=0;
     },
 
     fecharDrawer(id) {
@@ -5436,7 +5466,7 @@ const app = {
     renderGanttVeiculos(data) {
         const dias = this._diasFrota(data);
         const versao = document.getElementById('frota-gantt-versao');
-        if (versao) versao.textContent = 'Gantt V98.2 carregado';
+        if (versao) versao.textContent = 'Gantt V98.22 carregado';
         const hoje = this._dataFrotaISO(new Date());
         const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
         const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">
@@ -5453,10 +5483,10 @@ const app = {
                 const id = Number(esc.id);
                 const titulo = this._descricaoViagemFrota(esc);
                 const content = `<span class="item-header"><strong>${escHtml(esc.id_rota || 'Rota')}</strong>
-                    <span class="item-status">${escHtml(esc.id_veiculo_db ? esc.status_escala : !esc.id_motorista_db ? 'Sem motorista' : 'Sem veículo')}</span></span>
+                    <span class="item-status">${escHtml(esc.id_veiculo_db ? 'Veículo reservado' : 'Sem veículo')}</span></span>
                     <span class="item-meta">${escHtml(esc.motorista_nome || '—')} · ${escHtml(esc.hora_saida_manual || esc.horario_saida || '—')}</span>
                     ${esc.id_veiculo_db ? `<span class="item-meta">Carga ${Number(esc.veiculo_carregamento) || 0}m · Setup ${Number(esc.veiculo_setup) || 0}m</span>` : ''}`;
-                if (editar && esc.id_motorista_db && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
+                if (editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
                     return `<button type="button" class="escala-item frota-viagem status-${escHtml(esc.status_escala)}"
                         title="${escHtml(titulo)}" onclick="app.abrirTrocaVeiculoPorId(${id}, '${dia}')">${content}</button>`;
                 }
@@ -5580,7 +5610,6 @@ const app = {
         const data = this.frotaPlanejamento;
         const escala = [...(data?.escalas || []), ...(data?.pendencias || [])].find(e => Number(e.id) === Number(id));
         if (!escala || escala.status_escala === 'Cancelada' || escala.data_escala < this._dataFrotaISO(new Date())) return;
-        if (!escala.id_motorista_db && !escala.id_veiculo_db) { this.showToast('Atribua primeiro um motorista elegível para esta viagem.', 'info'); return; }
         const form = document.getElementById('form-troca-veiculo');
         const select = document.getElementById('troca-veic-select');
         const info = document.getElementById('troca-veic-info');

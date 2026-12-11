@@ -126,8 +126,10 @@ final class MalhaV985Service {
                         $normalizar=static fn($v)=>strtoupper(preg_replace('/\s+/u',' ',trim((string)$v))??'');
                         foreach($r['paradas'] as $p){
                             $antigos=array_values(array_filter($antigas,static fn($a)=>is_array($a)&&strtoupper(trim((string)($a['sigla']??'')))===$p['sigla']));
-                            if($antigos&&$p['endereco']!==''&&!array_filter($antigos,static fn($a)=>$normalizar($a['endereco']??'')===$normalizar($p['endereco'])))
-                                $linha['pendencias'][]='Loja '.$p['sigla'].': endereço da nova planilha difere do cadastro da rota; conferir cache de deslocamento.';
+                            if($antigos&&$p['endereco']!==''&&!array_filter($antigos,static fn($a)=>$normalizar($a['endereco']??'')===$normalizar($p['endereco']))){
+                                $ref=$cache['dados'][$id][$p['sigla']]??[];
+                                if($normalizar($ref['endereco']??'')!==$normalizar($p['endereco'])||!isset($ref['lat'],$ref['lng']))$linha['pendencias'][]='Loja '.$p['sigla'].': endereço da nova planilha difere do cadastro da rota; confirmar novo ponto e métricas no cadastro de lojas.';
+                            }
                         }
                     }
                 }

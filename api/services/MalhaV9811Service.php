@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/MalhaV987Service.php';
 require_once __DIR__.'/EscalaEngine.php';
 require_once __DIR__.'/FrotaRepositorio.php';
+require_once __DIR__.'/FrotaCompatibilidadeV9820.php';
 
 /** Publicação de uma malha completa; não apaga viagens, nem movimenta folgas.
  * A troca do catálogo e das previsões é atômica. Recuperação dos recursos em lotes persistidos. */
@@ -58,7 +59,7 @@ final class MalhaV9811Service {
 
     /** A recorrência existente é uma regra operacional, não o dia civil de uma entrega ON. */
     public static function preparar(array $d,array $atuais,array $cache,callable $calcular,array $fonte):array {
-        $planos=[];$pendentes=[];$avisos=[];$tipos=[];$lojas=[];$pegadas=[];
+        $planos=[];$pendentes=[];$avisos=[];$tipos=[];$lojas=[];$pegadas=[];$gruposFrota=[];
         $propostas=MalhaV987Service::propostasCadastro($d);
         foreach($d['itens'] as $i){
             $id=$i['id'];$a=$atuais[$id]??null;$tipo=$i['tipo'];$motivos=[];$rev=$fonte['revisoes_rotas'][$id]??null;
@@ -68,11 +69,15 @@ final class MalhaV9811Service {
             }
             // Nunca transferir um ID global de outro CD.
             foreach($i['pendencias'] as $p)if(str_starts_with($p,'Código já cadastrado em outro CD'))$motivos[]=$p;
-            $grupo=$a['grupo_exigido']??'Entrega C';
+            $grupo=$a['grupo_exigido']??(FrotaCompatibilidadeV9820::grupoCategoria($i['categorias']??[])??'Entrega C');
             $anterior=json_decode((string)($a['paradas_json']??''),true);
             $rascunho=$anterior[0]['malha_pendente_v9818']??null;
-            $dia=($a['dia_semana']??null)?:($rev['dia']??$propostas[$id]['dia_sugerido']??null);
-            $situacaoFinal=is_array($rascunho)&&!empty($rascunho['reativar'])?'Ativa':($a['situacao']??'Ativa');
+            $manual=$i['paradas'][0]['regularizacao_v9820']??null;
+            if(is_array($manual)&&is_array($rascunho)&&isset($manual['grupo']))$grupo=$manual['grupo'];
+            $dia=is_array($manual)&&is_array($rascunho)?($manual['dia']??''):(($a['dia_semana']??null)?:($rev['dia']??$propostas[$id]['dia_sugerido']??null));
+            $gruposFrota[$id]=FrotaCompatibilidadeV9820::tipos($grupo,$i['categorias']??[],!empty($a['is_restrito']));
+            $situacaoFinal=is_array($manual)&&is_array($rascunho)?(!empty($manual['liberar'])?'Ativa':'Inativa'):(is_array($rascunho)&&!empty($rascunho['reativar'])?'Ativa':($a['situacao']??'Ativa'));
+            if(is_array($manual)&&FrotaCompatibilidadeV9820::grupoCategoria($i['categorias']??[])!==null&&in_array($grupo,['Entrega C','Carreteiros'],true)&&$grupo!==FrotaCompatibilidadeV9820::grupoCategoria($i['categorias']))$motivos[]='Regularização manual: grupo diverge da categoria do Excel.';
             if(!in_array($dia,[...self::DIAS,'Todos'],true))$motivos[]='Recorrência não validada.';
             if(!in_array($grupo,['Entrega C','Carreteiros','Carreteiros OU Entrega C','Restrito'],true))$motivos[]='Grupo de motorista não validado.';
             foreach($i['pendencias'] as $p){
@@ -103,6 +108,9 @@ final class MalhaV9811Service {
                     // Não reativar uma rota inativa manualmente sem confirmação própria.
                     if($a&&$a['situacao']!=='Ativa'&&$situacaoFinal==='Inativa')$avisos[$id][]='Situação inativa anterior preservada.';
                     if($a&&$a['situacao']!=='Ativa'&&$situacaoFinal==='Ativa')$avisos[$id][]='Pendências de cadastro resolvidas; rota liberada pela nova revisão.';
+                    if(is_array($manual)&&is_array($rascunho)&&empty($manual['liberar'])){
+                        $paradas=$i['paradas'];$paradas[0]['malha_pendente_v9818']=['reativar'=>false,'motivos'=>['Regularização completa, aguardando liberação explícita.']];$p['paradas_json']=self::json($paradas);
+                    }
                     if(!$a||$tipo!=='inalterada'||is_array($rascunho))$planos[$id]=array_intersect_key($p,array_flip(self::COLUNAS));
                     $tipos[$id]=$propostas[$id]['tipo_veiculo'];
                     if(!$tipos[$id])$avisos[$id][]='Tipo de veículo não definido: não criar vínculos de placas.';
@@ -138,7 +146,7 @@ final class MalhaV9811Service {
                 $tipos[$id]=$propostas[$id]['tipo_veiculo'];
             }
         }
-        return ['planos'=>$planos,'pendentes'=>$pendentes,'avisos'=>$avisos,'tipos'=>$tipos,'lojas_novas'=>array_values($lojas),'pegadas_pendentes'=>array_values($pegadas),'politica_v9819'=>true];
+        return ['planos'=>$planos,'pendentes'=>$pendentes,'avisos'=>$avisos,'tipos'=>$tipos,'lojas_novas'=>array_values($lojas),'pegadas_pendentes'=>array_values($pegadas),'politica_v9819'=>true,'politica_v9820'=>true,'grupos_frota'=>$gruposFrota];
     }
 
     /** Não confundir "Confirmada" (recursos completos) com viagem executada. */
@@ -271,7 +279,7 @@ final class MalhaV9811Service {
         $this->exigirTransacao();$id=(int)$rev['id'];
         if($rev['ativado_em']!==null)return $this->estado($id);
         $m=$this->manifesto($rev);$impacto=$m['impacto'];
-        if(empty($impacto['_planos']['politica_v9819']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
+        if(empty($impacto['_planos']['politica_v9820']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
         if(!hash_equals($impacto['hash'],$hash))throw new RuntimeException('Preparação mudou. Consulte a revisão.');
         $lotes=self::lotesPreparacao($impacto);
         $rows=$this->ler('SELECT lote,hash_plano,hash_conteudo,quantidade FROM malha_preparacao_operacional_mbescala WHERE id_revisao=? AND sigla_cd=? AND lote>0 ORDER BY lote FOR UPDATE',[$id,$this->cd]);
@@ -300,7 +308,7 @@ final class MalhaV9811Service {
         $this->exigirTransacao();$id=(int)$rev['id'];
         if($rev['ativado_em']!==null)return $this->estado($id);
         $m=$this->manifesto($rev);$impacto=$m['impacto'];
-        if(empty($impacto['_planos']['politica_v9819']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
+        if(empty($impacto['_planos']['politica_v9820']))throw new RuntimeException('Preparação de versão anterior. Reanalise o impacto antes de publicar.');
         if(!hash_equals($impacto['hash'],$hash)||!hash_equals($m['hash_fontes'],$hashFontes))throw new RuntimeException('Fontes ou cadastro mudaram. Reanalise o impacto antes de publicar.');
         $lotes=self::lotesPreparacao($impacto);
         $rows=$this->ler('SELECT lote,hash_plano,hash_conteudo,tipo,quantidade,conteudo FROM malha_preparacao_operacional_mbescala WHERE id_revisao=? AND sigla_cd=? AND lote>0 ORDER BY lote FOR UPDATE',[$id,$this->cd]);
@@ -444,9 +452,9 @@ final class MalhaV9811Service {
         $this->gravarFila($idRev,$v['acoes']);
         $novasRotas=$this->gravarRotasAgrupadas($p['planos'],$atuais);
         [$lojasCriadas,$pegadasCriadas]=$this->gravarCadastrosPendentes($p,$ator);
-        // Correspondências diretas aprovadas: uma consulta por tipo/lote, não por placa/rota.
+        // V98.20: expand only confirmed group/type pairs; preserve manual priorities and links.
         $vinculos=0;$porTipo=[];
-        foreach($novasRotas as $id){$tipo=$p['tipos'][$id]??null;if($tipo)$porTipo[$tipo][]=$id;}
+        foreach($p['grupos_frota']??[] as $id=>$tipos)foreach($tipos as $tipo)$porTipo[$tipo][]=$id;
         foreach($porTipo as $tipo=>$ids)foreach(array_chunk($ids,100) as $lote){
             $vinculos+=$this->executar("INSERT INTO veiculo_rotas_mbescala(id_veiculo,id_rota,prioridade)
                 SELECT v.id,r.id,'Primaria' FROM veiculos_mbescala v JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
@@ -515,7 +523,7 @@ final class MalhaV9811Service {
         if(!$rows)throw new RuntimeException('Fila sem registros na fase esperada. Consulte o estado.');
         $fase=(int)$rows[0]['fase'];$rows=array_filter($rows,static fn($q)=>(int)$q['fase']===$fase);
         $carga=(int)$this->ler('SELECT COALESCE(MAX(tempo_carregamento_minutos),0) AS carga FROM tipos_veiculo_mbescala WHERE sigla_cd=?',[$this->cd])[0]['carga'];
-        $recuperar=[];$processadas=0;$f=new FrotaRepositorio($this->db,$this->cd);
+        $recuperar=[];$processadas=0;$f=new FrotaRepositorio($this->db,$this->cd);$usoFrota=[];
         foreach($rows as $q){
             // Orçamento cooperativo: sempre uma viagem; não interrompe uma operação SQL em curso.
             if($processadas>0&&hrtime(true)-$inicioLote>=self::ORCAMENTO_LOTE_NS)break;
@@ -542,16 +550,18 @@ final class MalhaV9811Service {
                 if($fase===2){
                     if($q['id_veiculo'])$r['frota']='Vínculo atual preservado.';
                     elseif(!$eleg['veiculo'])$r['frota']='Pendência anterior preservada; não solicitada nova alocação.';
-                    elseif(!$q['id_motorista'])$r['frota']='Sem motorista; frota não liberada pelo motor atual.';
                     else{
                     $cs=$f->candidatos($id,true);$r['frota']=$cs['msg']??'Nenhum candidato aprovado.';
+                    [$iniFrota,$fimFrota]=FrotaRepositorio::semanaDe($p['data']);
                     $candidatos=$cs['veiculos']??[];
-                    // Tentar preservar a placa anterior antes das demais, mantendo o vínculo e todas as travas.
-                    if(!empty($a['id_veiculo']))usort($candidatos,static fn($x,$y)=>((int)$y['id']===(int)$a['id_veiculo'])<=>((int)$x['id']===(int)$a['id_veiculo']));
+                    if($candidatos){$usoFrota[$iniFrota]??=$f->utilizacaoSemana($iniFrota,$fimFrota);
+                    $candidatos=FrotaRepositorio::ordenarCandidatos($candidatos,$usoFrota[$iniFrota],!empty($a['id_veiculo'])?(int)$a['id_veiculo']:null);}
                     $ocupados=$f->ocupadosCandidatos(['id'=>$id,'data_escala'=>$p['data'],'hora'=>$p['hora'],'duracao'=>$p['duracao'],'atraso_minutos'=>0],$candidatos,[]);
                     if($candidatos&&count($ocupados)>=count($candidatos))$r['frota']='Candidatos ocupados na janela da viagem.';
                     foreach($candidatos as $c){if(isset($ocupados[(int)$c['id']]))continue;
-                        $res=$engine->alocarVeiculoSeparado($id,(int)$c['id'],$p['data']);$r['frota']=$res['msg']??$res['status'];if($res['status']==='sucesso')break;if(!isset($res['codigo']))throw new RuntimeException('Falha técnica ao alocar veículo. Consulte e retome.');}
+                        $res=$engine->alocarVeiculoSeparado($id,(int)$c['id'],$p['data']);$r['frota']=$res['msg']??$res['status'];if($res['status']==='sucesso'){
+                            $janela=OcupacaoVeiculo::intervalo($p['data'],$p['hora'],(float)$p['duracao'],0,(int)$c['tempo_carregamento_minutos'],(int)$c['tempo_setup_minutos']);
+                            foreach($usoFrota as $ini=>&$usoSemana){[$iniS,$fimS]=FrotaRepositorio::semanaDe($ini);FrotaRepositorio::somarUso($usoSemana,(int)$c['id'],$janela['inicio'],$janela['fim'],$iniS,$fimS);}unset($usoSemana);break;}if(!isset($res['codigo']))throw new RuntimeException('Falha técnica ao alocar veículo. Consulte e retome.');}
                     }
                 }
             }

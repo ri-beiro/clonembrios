@@ -71,7 +71,7 @@ $r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($r['lote']['processadas']===2&
 $r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($r['lote']['fase']===1&&$r['lote']['processadas']===8,'limite Best-Fit original preservado');
 $db->falhar=true;$db->writes=0;$before=$db->rows;try{$tx->serializar(fn()=>$svc->lote(1,8));throw new LogicException('falha esperada');}catch(RuntimeException $e){ok9816($e->getMessage()==='falha simulada'&&$db->rows===$before&&!$db->tx,'rollback integral de lote que falhou');}
 $db->falhar=false;while($r['progresso']['fase2']<24)$r=$tx->serializar(fn()=>$svc->lote(1,8));
-// Sem motorista nas restantes: nenhuma chamada à alocação de frota neste mock.
+// Sem motorista nas restantes: somente viagens elegíveis por placa anterior podem entrar.
 foreach($db->rows as &$q)if($q['fase']===2)$q['id_motorista']=null;unset($q);
 $r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($r['lote']['fase']===2&&$r['lote']['processadas']===20,'frota segue somente após motoristas');
 $r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($r['concluido']&&$db->concluido&&$r['progresso']['fase3']===24,'conclusão gravada apenas quando toda fila terminou');
@@ -87,10 +87,10 @@ $db->falharBestFit=true;$antes=$db->rows;try{$tx->serializar(fn()=>$svc->lote(1,
 $db->falharBestFit=false;$db->bestFitIds=[];
 $r=$tx->serializar(fn()=>$svc->lote(1,8));ok9816($db->bestFitIds===[[32]]&&$r['lote']['fase']===1&&!$r['lote']['novas']&&$db->rows[35]['fase']===0,'apenas motorista antigo anteriormente alocado entra em Best-Fit; novas aguardam');
 ok9816(!$db->rows[31]['id_motorista']&&!$db->rows[34]['id_motorista']&&$db->rows[32]['id_motorista']===99&&$db->rows[33]['id_motorista']===12,'pendências antigas e atribuição preservada permanecem intactas');
-$r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($db->frotaIds===[33]&&$r['lote']['fase']===2&&!$r['lote']['novas']&&$r['progresso']['proxima_etapa']===3,'frota antiga somente com placa anterior e motorista; antes de novas viagens');
+$r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($db->frotaIds===[33,34]&&$r['lote']['fase']===2&&!$r['lote']['novas']&&$r['progresso']['proxima_etapa']===3,'frota antiga com placa anterior, inclusive sem motorista; antes de novas viagens');
 $r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($r['lote']['novas']&&$r['lote']['fase']===0,'novas entram só depois das três fases antigas');
 $r=$tx->serializar(fn()=>$svc->lote(1,8));ok9816($db->bestFitIds===[[32],[35]]&&$db->rows[35]['id_motorista']===99,'nova viagem busca motorista automaticamente');
-$r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($db->frotaIds===[33,35]&&$r['concluido'],'nova viagem também busca placa; conclusão somente depois de ambas');
+$r=$tx->serializar(fn()=>$svc->lote(1,20));ok9816($db->frotaIds===[33,34,35]&&$r['concluido'],'nova viagem também busca placa; conclusão somente depois de ambas');
 ok9816(str_contains(json_decode($db->rows[31]['resultado'],true)['motorista'],'Pendência anterior')&&str_contains(json_decode($db->rows[32]['resultado'],true)['frota'],'Pendência anterior'),'resultado explica pendência preexistente por recurso');
 $body='{"status":"sucesso"}';$x=MalhaRespostaV9816::normalizar($body,200,'abc');ok9816(!$x['invalida']&&$x['body']===$body,'JSON válido preservado');
 foreach(['','<html>Erro</html>','Warning: x '.$body,'null','[]'] as $bad){$x=MalhaRespostaV9816::normalizar($bad,200,'abc');ok9816($x['invalida']&&$x['status']===500&&json_decode($x['body'],true)['referencia']==='abc'&&!str_contains($x['body'],'Warning:'),'resposta inválida vira erro JSON seguro');}

@@ -1,0 +1,65 @@
+/* V98.21 — modais centralizados na viewport, independente da sidebar.
+   Carregar após os temas legados; preservar a tela cheia do Gantt diário. */
+dialog[open] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+}
+dialog::backdrop { background: rgba(0,0,0,.56); }
+
+.offcanvas, .offcanvas.open, .modal-drawer, .modal-drawer.open {
+    position: fixed;
+    top: 50%; left: 50%; right: auto !important; bottom: auto;
+    transform: translate(-50%, -50%);
+    height: auto;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    max-width: calc(100vw - 24px) !important;
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl) !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    overflow: hidden;
+    transition: opacity .2s ease;
+}
+.offcanvas.open, .modal-drawer.open { opacity: 1; visibility: visible; pointer-events: auto; }
+.offcanvas:not(.rota-modal-central), .modal-drawer { width: min(640px, calc(100vw - 24px)) !important; }
+.offcanvas.wide-modal { width: min(1000px, calc(100vw - 24px)) !important; }
+.offcanvas.rota-modal-central { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+.offcanvas > .offcanvas-header, .modal-drawer > .modal-header { flex: 0 0 auto; border-radius: var(--r-xl) var(--r-xl) 0 0; }
+.offcanvas > .offcanvas-body, .modal-drawer > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal-drawer { display: flex; flex-direction: column; }
+
+#modal-regularizacao-v9820 {
+    width: min(820px, calc(100vw - 24px));
+    padding: 0; border: 1px solid var(--border); border-radius: 12px;
+    background: var(--bg-surface); color: var(--text); overflow: hidden;
+}
+#modal-regularizacao-v9820[open] { display: flex; flex-direction: column; }
+#modal-regularizacao-v9820 > h3 { flex: none; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+#modal-regularizacao-v9820 > form { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.reg-corpo { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; }
+.reg-corpo > p { margin-bottom: 12px; }
+.reg-corpo [data-reg-motivos] { font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.reg-corpo label { display: block; margin-bottom: 10px; }
+.reg-corpo fieldset { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.reg-corpo fieldset > p { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.reg-rodape { flex: none; padding: 12px 20px; border-top: 1px solid var(--border); }
+.reg-rodape [data-reg-msg]:not(:empty) { margin-bottom: 8px; max-height: 64px; overflow: auto; }
+.reg-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+#busca-global-overlay { align-items: center !important; padding: 12px !important; }
+#busca-global-overlay > div { max-height: calc(100dvh - 24px); overflow-y: auto !important; }
+.upload-card { max-height: calc(100dvh - 24px); overflow-y: auto; }
+@media (max-width: 600px) {
+    .offcanvas > .offcanvas-header, .offcanvas > .offcanvas-body,
+    #modal-regularizacao-v9820 > h3, .reg-corpo, .reg-rodape { padding: 12px 14px; }
+    .reg-acoes > button { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .offcanvas, .modal-drawer { transition: none !important; } }

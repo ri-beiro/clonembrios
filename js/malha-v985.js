@@ -1,4 +1,4 @@
-/* V98.19: um clique para registrar, publicar e reescalar; recuperação explícita. */
+/* V98.20: um clique para registrar, publicar e reescalar; recuperação explícita. */
 (function(root, factory) {
     const api = factory();
     if (typeof module === 'object' && module.exports) module.exports = api;
@@ -329,10 +329,10 @@
                 vigencia.min=d.data_banco;vigencia.value=d.data_banco;motivo.value='Atualização da malha operacional CDFT';
                 const dias=['Domingo','Segunda-feira','Terca-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sabado'];const campos={};
                 const select=vals=>{const el=document.createElement('select');el.className='input-modern';for(const v of ['',...vals]){const op=document.createElement('option');op.value=v;op.textContent=v||'A confirmar';el.append(op);}return el;};
-                for(const i of d.itens.filter(x=>(x.tipo==='nova'||(x.cadastro_pendente&&!x.dia_atual))&&!x.categorias.includes('MOD-AVI-FT'))){const row=document.createElement('div');const label=document.createElement('span'),p=d.propostas_cadastro?.[i.id]||{};label.textContent=`${i.id} · ${i.grupo_atual||'Entrega C'} · ${p.tipo_veiculo||'Tipo a revisar'} `;const dia=select(dias);dia.value=dias.includes(p.dia_sugerido)?p.dia_sugerido:'';dia.setAttribute('aria-label','Dia '+i.id);row.append(label,dia);novas.append(row);campos[i.id]={dia};}
+                for(const i of d.itens.filter(x=>(x.tipo==='nova'||(x.cadastro_pendente&&!x.dia_atual))&&!x.categorias.includes('MOD-AVI-FT'))){const row=document.createElement('div');const label=document.createElement('span'),p=d.propostas_cadastro?.[i.id]||{};label.textContent=`${i.id} · ${i.grupo_atual||p.grupo||'Entrega C'} · ${p.tipo_veiculo||'Tipo a revisar'} `;const dia=select(dias);dia.value=dias.includes(p.dia_sugerido)?p.dia_sugerido:'';dia.setAttribute('aria-label','Dia '+i.id);row.append(label,dia);novas.append(row);campos[i.id]={dia,grupo:p.grupo||'Entrega C'};}
                 registrar.disabled=false;registrar.onclick=()=>executar(async()=>{
                     if(!vigencia.value||motivo.value.trim().length<8){revStatus.textContent='Informe vigência e motivo da atualização.';return;}
-                    const revisoes_rotas={};for(const [id,x] of Object.entries(campos)){if(x.dia.value)revisoes_rotas[id]={dia:x.dia.value,grupo:'Entrega C'};}
+                    const revisoes_rotas={};for(const [id,x] of Object.entries(campos)){if(x.dia.value)revisoes_rotas[id]={dia:x.dia.value,grupo:x.grupo};}
                     // Este único clique autoriza registrar, preparar, publicar e reescalar.
                     const dados={confirmar:true,malha_completa:true,aceitar_arredondamento:true,vigencia:vigencia.value,motivo:motivo.value.trim(),token:d.token_revisao,fonte:{diagnostico_malha_v985:true,validar_apenas:true,rotas:parsed.rotas,revisoes_rotas}};
                     registrar.onclick=null;registrar.disabled=true;
@@ -347,6 +347,12 @@
             dlg.querySelector('[data-malha-resultados]').hidden=false;finalizar(run);if(d.token_revisao)selecionarAba(true);
         }catch(e){finalizar(run,e);throw e;}
     }
+    async function revalidarUltima(app){
+        const run=abrirProcessamento('Fonte registrada da última revisão publicada');
+        try{fase(run,1);const res=await fetch(`${app.API_URL}/rotas/malha_v9820_fonte`);const d=await respostaJSON(res);if(!res.ok||d.status!=='sucesso'||!Array.isArray(d.rotas))throw new Error(d.msg||'Fonte registrada indisponível.');
+            fase(run,3,`Revisão ${d.revisao}`);return await mostrar(app,{rotas:d.rotas},run);
+        }catch(e){finalizar(run,e);throw e;}
+    }
     function consultar(app){return mostrar(app,null,abrirProcessamento());}
-    return {detectar,parse,dataISO,horaISO,lerArquivo,carregar,mostrar,consultar};
+    return {detectar,parse,dataISO,horaISO,lerArquivo,carregar,mostrar,consultar,revalidarUltima};
 });

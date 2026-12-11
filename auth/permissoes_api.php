@@ -99,6 +99,9 @@ function mbApiPermissions(): array
             'aplicar_offload_lote' => $write($rotas, ['POST'], ['admin'], false, 'editar'),
             'salvar' => $write($rotas, ['POST'], ['admin'], false, 'editar'),
             'importar_excel' => $write($rotas, ['POST'], ['admin'], false, 'editar'),
+            'malha_v9820_fonte' => $write($rotas, ['GET'], ['admin'], false, 'editar'),
+            'rascunho_v9820' => $write($rotas, ['GET'], ['admin'], false, 'editar'),
+            'regularizar_v9820' => $write($rotas, ['POST'], ['admin'], false, 'editar'),
             'malha_v987_backup' => $write($rotas, ['GET'], ['admin'], false, 'editar'),
             'malha_v987_listar' => $write($rotas, ['GET'], ['admin'], false, 'editar'),
             'malha_v987_registrar' => $write($rotas, ['POST'], ['admin'], false, 'editar'),
@@ -109,6 +112,8 @@ function mbApiPermissions(): array
         ],
         'lojas' => [
             'listar' => $read($lojas, $offload),
+            'referencias_v9820' => $write($lojas, ['GET'], ['admin'], false, 'editar'),
+            'salvar_referencia_v9820' => $write($lojas, ['POST'], ['admin'], false, 'editar'),
             'previa' => $write($lojas, ['POST'], ['admin'], false, 'propor'),
             'aplicar' => $write($lojas, ['POST'], ['admin'], false, 'editar'),
         ],

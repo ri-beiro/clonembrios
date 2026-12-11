@@ -76,7 +76,7 @@ if (empty($_SESSION['csrf_token'])) {
     <!-- SheetJS para upload de Excel (Local) -->
     <script src="js/xlsx.full.min.js"></script>
     <?php endif; ?>
-
+    <link rel="stylesheet" href="css/modais-v9821.css?v=98.21">
 
 </head>
 <body data-perfil="<?= $navEsc(getPerfil()) ?>">
@@ -574,6 +574,7 @@ window.fetch = function(resource, config = {}) {
                         <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Subir Cadastro
                     </button>
                     <button class="btn btn-secondary admin-only" type="button" onclick="MalhaV985.consultar(app).catch(e=>app.showToast(e.message,'error'))">Consultar revisões</button>
+                    <button class="btn btn-secondary admin-only" type="button" onclick="MalhaV985.revalidarUltima(app).catch(e=>app.showToast(e.message,'error'))">Revalidar última malha</button>
                     <?php endif; ?>
                     <input type="file" id="upload-rotas" style="display:none" accept=".xlsx, .xls" onchange="app.handleExcelUpload(event)">
                     <button class="btn btn-secondary admin-only" data-action="upload-btn" data-upload-label="<?= getSigla() === 'CDFT' ? 'Importador legado' : 'Subir Cadastro' ?>" onclick="document.getElementById('upload-rotas').click()" <?php if (getSigla() !== 'CDFT'): ?>style="background:var(--status-green);border-color:var(--status-green);color:white"<?php endif; ?>>
@@ -648,6 +649,7 @@ window.fetch = function(resource, config = {}) {
                     <input type="file" id="lojas-arquivo" accept=".xlsx,.xls" style="display:none" onchange="app.importarExcelLojas(event)">
                     <button class="btn btn-secondary admin-only" type="button" onclick="document.getElementById('lojas-arquivo').click()"><i class="fa-solid fa-file-excel"></i> Importar Excel</button>
                     <button class="btn btn-primary admin-only" type="button" onclick="app.abrirCadastroLoja()"><i class="fa-solid fa-plus"></i> Nova loja na rota</button>
+                    <button class="btn btn-secondary admin-only" type="button" onclick="app.abrirReferenciasV9820()">Base manual de deslocamentos</button>
                 </div>
             </div>
             <section class="board" style="padding:0 40px 40px">
@@ -825,7 +827,7 @@ window.fetch = function(resource, config = {}) {
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; padding: 0 40px;">
                 <div>
                     <h1 style="font-size:24px; font-weight:800"><i class="fa-solid fa-truck-ramp-box text-brand"></i> Escala da Frota</h1>
-                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.2 · <span id="frota-gantt-versao">Aguardando interface</span></p>
+                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.22 · <span id="frota-gantt-versao">Aguardando interface</span></p>
                 </div>
                 <?php if (getPerfil() === 'admin'): ?>
                 <div class="actions">
@@ -893,7 +895,7 @@ window.fetch = function(resource, config = {}) {
                     <button type="button" id="frota-semanal-refazer" class="btn btn-secondary" hidden>Retomar processamento</button>
                 </div>
             </dialog>
-            <script src="js/frota-semanal.js?v=98.6-auto" defer></script>
+            <script src="js/frota-semanal.js?v=98.22" defer></script>
             <?php endif; ?>
 
             <div class="frota-filtros" id="frota-pendencias-pag" hidden>
@@ -1981,6 +1983,29 @@ window.fetch = function(resource, config = {}) {
     </div>
 </div>
 
+<dialog id="modal-referencias-v9820" style="width:min(850px,94vw);max-height:90vh;overflow:auto;padding:20px;background:var(--bg-surface,#fff);color:var(--text,#222);border:1px solid #bbb;border-radius:12px">
+  <h3>Base manual de deslocamentos · CDFT</h3>
+  <p>Sem API externa. Cadastre separadamente CD → loja, loja → CD e loja → loja. Esta base ainda não substitui a fórmula operacional atual.</p>
+  <form><label>Origem<select class="input-modern" data-ref-origem required></select></label><label>Destino<select class="input-modern" data-ref-destino required></select></label>
+  <label>Perfil do veículo<select class="input-modern" data-ref-tipo required></select></label><p data-ref-pontos></p>
+  <label>KM rodoviários<input class="input-modern" data-ref-km inputmode="decimal" required></label><label>Minutos de deslocamento<input class="input-modern" data-ref-min type="number" min="1" max="10080" step="1" required></label>
+  <label>Fonte de medição manual<textarea class="input-modern" data-ref-evidencia maxlength="500" required></textarea></label>
+  <label><input data-ref-confirmar type="checkbox" required> Conferi os dois pontos, a direção e o perfil; os valores são rodoviários e não estimados em linha reta.</label>
+  <p data-ref-msg role="status"></p><button class="btn btn-primary" type="submit">Salvar referência</button><button class="btn btn-secondary" type="button" onclick="this.closest('dialog').close()">Fechar</button></form>
+  <h4>Referências registradas</h4><div data-ref-lista style="max-height:300px;overflow:auto"></div>
+</dialog>
+<!-- V98.20: cadastro parcial; somente revisão operacional pode ativar. -->
+<dialog id="modal-regularizacao-v9820" aria-labelledby="regularizacao-titulo">
+  <h3 id="regularizacao-titulo" data-reg-titulo>Regularizar rota</h3>
+  <form><div class="reg-corpo"><p data-reg-motivos></p><p>Salve parcialmente. Os campos da planilha original permanecem registrados. Nenhuma escala será modificada agora.</p>
+    <label>Recorrência da rota<select class="input-modern" data-reg-dia><option value="">Pendente</option><option>Domingo</option><option>Segunda-feira</option><option value="Terca-feira">Terça-feira</option><option>Quarta-feira</option><option>Quinta-feira</option><option>Sexta-feira</option><option value="Sabado">Sábado</option><option>Todos</option></select></label>
+    <label>Grupo do motorista<select class="input-modern" data-reg-grupo><option>Entrega C</option><option>Carreteiros</option><option>Carreteiros OU Entrega C</option><option>Restrito</option></select></label>
+    <label><input type="checkbox" data-reg-liberar> Solicitar liberação quando TODAS as pendências forem resolvidas na próxima publicação</label>
+    <div data-reg-paradas></div></div>
+    <div class="reg-rodape"><p data-reg-msg role="status"></p><div class="reg-acoes"><button class="btn btn-secondary" type="button" onclick="this.closest('dialog').close()">Fechar</button>
+    <button class="btn btn-primary" type="submit">Salvar correções pendentes</button></div></div>
+  </form>
+</dialog>
 <!-- Edição manual de loja por rota, sem alterar dia da semana -->
 <div class="offcanvas" id="modal-loja" data-owner-view="view-lojas" data-owner-profile="admin">
     <div class="offcanvas-header"><h3 id="loja-titulo">Cadastro de loja</h3>
@@ -1991,9 +2016,13 @@ window.fetch = function(resource, config = {}) {
         <div class="form-group"><label for="loja-rota">Código da rota</label><input id="loja-rota" maxlength="50" class="input-modern" required placeholder="Ex.: CP274M"></div>
         <div class="form-group"><label for="loja-sigla">Código da loja</label><input id="loja-sigla" maxlength="50" class="input-modern" required placeholder="Ex.: RBS"></div>
         <div class="form-group"><label for="loja-endereco">Endereço</label><textarea id="loja-endereco" maxlength="300" class="input-modern" rows="3"></textarea></div>
+        <div class="form-group"><label for="loja-lat">Latitude do ponto de entrega</label><input id="loja-lat" class="input-modern" inputmode="decimal" placeholder="Ex.: -23.5000000"></div>
+        <div class="form-group"><label for="loja-lng">Longitude do ponto de entrega</label><input id="loja-lng" class="input-modern" inputmode="decimal" placeholder="Ex.: -46.6000000"></div>
+        <label><input id="loja-confirmar-localizacao" type="checkbox"> Conferi presencialmente ou por fonte local confiável o endereço e as coordenadas.</label>
+        <label><input id="loja-confirmar-metricas" type="checkbox"> Os KM/minutos informados são referentes ao novo ponto (não ao endereço antigo).</label>
         <div class="form-group"><label for="loja-km">Distância CD → loja (km)</label><input id="loja-km" type="text" inputmode="decimal" class="input-modern" placeholder="Ex.: 79,87"></div>
         <div class="form-group"><label for="loja-minutos">Tempo CD → loja (minutos)</label><input id="loja-minutos" type="number" min="1" max="10080" step="1" class="input-modern" placeholder="Ex.: 72"></div>
-        <p style="color:var(--text-muted);font-size:12px;margin:12px 0">Valores vazios não apagam dados já cadastrados. A mudança de KM/tempo não recalcula rotas automaticamente.</p>
+        <p style="color:var(--text-muted);font-size:12px;margin:12px 0">Valores vazios preservam métricas somente se a localização não mudar. A alteração de endereço/coordenadas deixa os tempos antigos pendentes, salvo confirmação explícita dos novos valores. O Gantt não é alterado aqui.</p>
         <button type="submit" class="btn btn-primary" style="width:100%">Conferir e salvar</button>
     </form></div>
 </div>
@@ -2279,7 +2308,7 @@ window.fetch = function(resource, config = {}) {
 <?php endif; ?>
 <?php if (in_array('view-rotas', $rotasPermitidas, true)): ?>
 <dialog id="modal-malha-v985" class="mb-publicacoes" aria-labelledby="malha-v985-titulo" style="width:min(1380px,calc(100vw - 24px));margin:auto">
-    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.19</h3><p>Diagnóstico, publicação operacional e replanejamento por lotes.</p></div></header>
+    <header><div><h3 id="malha-v985-titulo">Nova malha CDFT · V98.22</h3><p>Diagnóstico, publicação operacional e replanejamento por lotes.</p></div></header>
     <p data-malha-status role="status" aria-live="polite"></p>
     <div data-malha-processamento>
         <p data-malha-arquivo style="overflow-wrap:anywhere"></p>
@@ -2316,10 +2345,10 @@ window.fetch = function(resource, config = {}) {
     <div data-malha-rodape><button type="button" class="btn btn-secondary" data-malha-download disabled>Baixar diagnóstico JSON</button><form method="dialog"><button class="btn btn-primary" type="submit" data-malha-fechar>Fechar</button></form></div>
 </dialog>
 <?php endif; ?>
-<script src="js/malha-v985.js?v=98.19"></script>
-<script src="js/app.js?v=98.19"></script>
+<script src="js/malha-v985.js?v=98.20"></script>
+<script src="js/app.js?v=98.22"></script>
 <?php if (!$adminUsuariosAtivo): ?>
-<script src="js/lojas.js?v=13"></script>
+<script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>
 </body>
 </html>

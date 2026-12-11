@@ -4,7 +4,7 @@ require_once __DIR__.'/../api/services/MalhaV987Service.php';
 $n=0;function ok989(bool $v,string $m):void{global $n;if(!$v)throw new RuntimeException($m);$n++;echo "PASS $m\n";}
 $real=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR);$p=MalhaV987Service::propostasCadastro($real);$novas=array_filter($real['itens'],fn($i)=>$i['tipo']==='nova');
 ok989(count($novas)===50&&count($p)===546,'50 novas / 546 itens do diagnóstico real');
-foreach($novas as $r)ok989($p[$r['id']]['grupo']==='Entrega C','nova '.$r['id'].' Entrega C');
+foreach($novas as $r)ok989( $p[$r['id']]['grupo']===(FrotaCompatibilidadeV9820::grupoCategoria($r['categorias'])??'Entrega C'),'nova '.$r['id'].' grupo conforme categoria');
 ok989($p['AC299M']['dia_sugerido']===null&&$p['AC299M']['tipo_veiculo']===null,'AC299M permanece pendente');
 ok989($p['CP280M']['tipo_veiculo']==='TRUCK'&&$p['CP280M']['dia_sugerido']==='Quarta-feira','CP280M tipo e dia sugeridos');
 ok989($p['AM399M']['categoria_status']==='terceirizada'&&$p['AM399M']['tipo_veiculo']===null,'terceirizada excluída');

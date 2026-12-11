@@ -108,7 +108,7 @@ final class FrotaSemanal
             if ($stmt->fetchColumn() !== false) throw new DomainException('Pedido automático já gravado. Confira a semana antes de retomar.');
             $tic = microtime(true);
             $gravacao = 0.0;
-            // A próxima viagem já enxerga a ocupação e a jornada decorrentes
+            // A próxima viagem já enxerga a ocupação física decorrente
             // da anterior. A transação só confirma após o recibo do lote.
             $plano = $this->calcular($inicio,$fim,true,$cursor,$limite,true,
                 function (array $proposta) use (&$gravacao): void {
@@ -221,16 +221,18 @@ final class FrotaSemanal
             $semVeiculo = $this->contar($pendentesSql, $parametros);
         }
         $propostas = $pendencias = $ocupacoes = [];
-        $agora = new DateTimeImmutable();
+        $agora = new DateTimeImmutable('now',new DateTimeZone(ExecucaoTemporal::FUSO));
+        $uso = $escalas ? $this->frota->utilizacaoSemana($inicio,$fim) : [];
         foreach ($escalas as $escala) {
             $viagem = ['id_escala'=>(int)$escala['id'], 'id_rota'=>$escala['id_rota'], 'data_escala'=>$escala['data_escala']];
             $bloqueio = $this->bloqueio($escala, $agora);
             if ($bloqueio === null) {
-                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora, $otimizar ? $escala : null);
+                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora, $uso, $otimizar ? $escala : null);
                 if ($proposta) {
                     if ($gravar !== null) $gravar($proposta);
                     $propostas[] = $proposta;
                     $ocupacoes[$proposta['id_veiculo']][] = $proposta;
+                    FrotaRepositorio::somarUso($uso,$proposta['id_veiculo'],OcupacaoVeiculo::dataHora($proposta['inicio_ocupacao']),OcupacaoVeiculo::dataHora($proposta['fim_ocupacao']),$inicio,$fim);
                     continue;
                 }
             }
@@ -280,34 +282,20 @@ final class FrotaSemanal
         if ($saida <= $agora) {
             return ['categoria'=>'INDISPONIVEL', 'motivo'=>'Viagem já iniciada.'];
         }
-        $rota = $escala + ['horario_saida'=>$escala['hora'], 'duracao_estimada_hs'=>$escala['duracao']];
-        if ($this->engine->impedimentoRepousoPlanejado($rota, $escala['data_escala'], (int)$escala['id']) !== null) {
-            return $this->repousoPendente();
-        }
-        if ($escala['status_escala'] !== 'Prevista' || $escala['situacao'] !== 'Ativa'
+        if (!in_array($escala['status_escala'], ['Prevista','Extra Pendente','Confirmada'], true) || $escala['situacao'] !== 'Ativa'
             || (int)$escala['atraso_minutos'] > 0 || (int)$escala['confirmado_pdf'] > 0) {
-            return ['categoria'=>'INVIAVEL', 'motivo'=>'Viagem fora do fluxo de previsão automática.'];
+            return ['categoria'=>'INVIAVEL', 'motivo'=>'Viagem fora do fluxo de previsão automática de frota.'];
         }
-        return $escala['id_motorista'] ? null
-            : ['categoria'=>'AGUARDANDO_RECURSO', 'motivo'=>'Aguardando vínculo de motorista.'];
+        return null;
     }
 
-    private function repousoPendente(): array
-    {
-        return ['categoria'=>'SEM_DADOS', 'motivo'=>JornadaPernoite::MENSAGEM_REPOUSO,
-            'codigo'=>JornadaPernoite::REPOUSO_NAO_COMPROVADO];
-    }
-
-    private function propor(array $viagem, array $ocupacoes, DateTimeImmutable $agora, ?array $escala = null): array
+    private function propor(array $viagem, array $ocupacoes, DateTimeImmutable $agora, array $uso, ?array $escala = null): array
     {
         $catalogo = $this->frota->candidatos($viagem['id_escala'], $escala !== null);
         if ($catalogo === null) {
             return [null, ['categoria'=>'SEM_DADOS', 'motivo'=>'Os vínculos da viagem não puderam ser verificados neste CD.']];
         }
-        if (($catalogo['codigo'] ?? null) === JornadaPernoite::REPOUSO_NAO_COMPROVADO) {
-            return [null, $this->repousoPendente()];
-        }
-        $candidatos = $catalogo['veiculos'] ?? [];
+        $candidatos = FrotaRepositorio::ordenarCandidatos($catalogo['veiculos'] ?? [],$uso);
         $bloqueio = ($catalogo['habilitados'] ?? 0) > 0
             ? ['categoria'=>'INDISPONIVEL', 'codigo'=>'FROTA_SEM_DISPONIVEIS', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
             : ['categoria'=>'INVIAVEL', 'codigo'=>'SEM_VINCULO_FROTA', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
@@ -315,8 +303,6 @@ final class FrotaSemanal
         // Pré-filtro exclusivamente negativo: a placa escolhida continua passando
         // pelo motor completo, inclusive na gravação. Nunca autoriza uma placa.
         $ocupados = $escala === null ? [] : $this->frota->ocupadosCandidatos($escala,$candidatos,$ocupacoes);
-        // Cache exclusivo desta viagem e desta prévia sem gravações.
-        $cacheRecursos = [];
         foreach ($candidatos as $candidato) {
             $id = (int)$candidato['id'];
             if (isset($ocupados[$id])) {
@@ -326,15 +312,12 @@ final class FrotaSemanal
                 continue;
             }
             try {
-                $janela = $this->engine->avaliarAlocacaoVeiculo($viagem['id_escala'], $id, $viagem['data_escala'], $cacheRecursos)['janela'];
-            } catch (RepousoNaoComprovado) {
-                return [null, $this->repousoPendente()];
+                $janela = $this->engine->avaliarAlocacaoVeiculo($viagem['id_escala'], $id, $viagem['data_escala'])['janela'];
             } catch (InvalidArgumentException $e) {
                 $motivo = $e->getMessage();
                 $categoria = match ($motivo) {
-                    'Motorista indisponível para a escala.', 'Ajudante indisponível para a escala.',
-                    'Veiculo indisponivel ou com conflito de horario.' => 'INDISPONIVEL',
-                    'A escala precisa de um ajudante vinculado.' => 'AGUARDANDO_RECURSO',
+                    'Veiculo indisponivel ou com conflito de horario.', 'A janela de preparação do veículo já começou.' => 'INDISPONIVEL',
+                    'Tempos operacionais do tipo de veículo inválidos.' => 'SEM_DADOS',
                     default => 'INVIAVEL',
                 };
                 $bloqueio = ['categoria'=>$categoria, 'motivo'=>$motivo];

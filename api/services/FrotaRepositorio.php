@@ -257,17 +257,13 @@ final class FrotaRepositorio
             JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
             LEFT JOIN veiculos_mbescala atual ON atual.id=e.id_veiculo AND atual.sigla_cd=r.sigla_cd
-            WHERE e.id=? AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
-              AND (e.id_veiculo IS NULL OR atual.id IS NOT NULL)";
+            WHERE e.id=? AND (e.id_veiculo IS NULL OR atual.id IS NOT NULL)";
         $stmt = $this->db->prepare($sql);
         $stmt->execute([$this->cd, $escala]);
         $dados = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$dados) return null;
-        require_once __DIR__ . '/EscalaEngine.php';
-        $codigo = (new EscalaEngine($this->db, $this->cd))->impedimentoRepousoPlanejado($dados, $dados['data_escala'], $escala);
         $dados = array_intersect_key($dados, array_flip(['id','data_escala','id_rota','status_escala','id_veiculo_db','veiculo_placa','motorista_nome']));
         $resultado = ['escala'=>$dados, 'compatibilidade_fisica'=>self::COMPATIBILIDADE_FISICA];
-        if ($codigo !== null) return $resultado + ['veiculos'=>[], 'codigo'=>$codigo, 'msg'=>JornadaPernoite::MENSAGEM_REPOUSO];
         $stmt = $this->db->prepare("SELECT v.id, v.placa, t.descricao AS tipo_descricao, vr.prioridade, v.status,
                 t.tempo_carregamento_minutos, t.tempo_setup_minutos
             FROM veiculo_rotas_mbescala vr
@@ -287,6 +283,56 @@ final class FrotaRepositorio
         $diagnostico = !$habilitados ? ['codigo'=>'SEM_VINCULO_FROTA', 'msg'=>'Nenhum veículo habilitado para esta rota neste CD.']
             : (!$disponiveis ? ['codigo'=>'FROTA_SEM_DISPONIVEIS', 'msg'=>'Nenhum veículo habilitado disponível neste CD.'] : []);
         return $resultado + ['veiculos'=>$disponiveis, 'habilitados'=>count($habilitados)] + $diagnostico;
+    }
+
+    /** Intervalo civil da semana, domingo a sábado, inclusive. */
+    public static function semanaDe(string $dia): array
+    {
+        $d = OcupacaoVeiculo::dataHora($dia . ' 00:00:00');
+        if (!$d) throw new InvalidArgumentException('Data inválida para utilização da frota.');
+        $ini = $d->modify('-' . $d->format('w') . ' days');
+        return [$ini->format('Y-m-d'),$ini->modify('+6 days')->format('Y-m-d')];
+    }
+
+    /** Soma a ocupação física dentro da semana, inclusive reservas entre dias. */
+    public static function somarUso(array &$uso,int $id,DateTimeImmutable $a,DateTimeImmutable $b,string $inicio,string $fim): void
+    {
+        $ini = OcupacaoVeiculo::dataHora($inicio . ' 00:00:00');
+        $final = OcupacaoVeiculo::dataHora($fim . ' 00:00:00')->modify('+1 day');
+        $seg = max(0,min($b->getTimestamp(),$final->getTimestamp())-max($a->getTimestamp(),$ini->getTimestamp()));
+        $uso[$id] = ($uso[$id] ?? 0) + $seg;
+    }
+
+    /** Uma leitura atual por lote; usa a mesma janela do validador físico. */
+    public function utilizacaoSemana(string $inicio,string $fim): array
+    {
+        if (!$this->db->inTransaction()) throw new LogicException('Utilização exige transação ativa.');
+        $a = OcupacaoVeiculo::inicioSql(); $b = OcupacaoVeiculo::fimSql($this->db instanceof PDO ? $this->db : null);
+        $final = OcupacaoVeiculo::dataHora($fim . ' 00:00:00')->modify('+1 day')->format('Y-m-d H:i:s');
+        $stmt = $this->db->prepare("SELECT e.id_veiculo,$a AS uso_inicio,$b AS uso_fim
+            FROM escalas_mbescala e JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
+            JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            WHERE e.status_escala<>'Cancelada' AND $a < ? AND $b > ? FOR UPDATE");
+        $stmt->execute([$this->cd,$final,$inicio . ' 00:00:00']);
+        $uso = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $ini = OcupacaoVeiculo::dataHora($row['uso_inicio']); $end = OcupacaoVeiculo::dataHora($row['uso_fim']);
+            if ($ini && $end) self::somarUso($uso,(int)$row['id_veiculo'],$ini,$end,$inicio,$fim);
+        }
+        return $uso;
+    }
+
+    /** Preservação explícita (malha), prioridade cadastrada, menor ocupação, desempate estável. */
+    public static function ordenarCandidatos(array $candidatos,array $uso,?int $anterior=null): array
+    {
+        $rank = static fn($p) => match ($p) {'Primaria'=>0,'Secundaria'=>1,default=>2};
+        usort($candidatos,static function($a,$b) use($uso,$anterior,$rank) {
+            $ia=(int)$a['id']; $ib=(int)$b['id'];
+            return [($ia===$anterior?0:1),$rank($a['prioridade']??null),$uso[$ia]??0,$a['placa']??'',$ia]
+                <=> [($ib===$anterior?0:1),$rank($b['prioridade']??null),$uso[$ib]??0,$b['placa']??'',$ib];
+        });
+        return $candidatos;
     }
 
     /** Exclui conflitos conhecidos em conjunto, usando a mesma janela do motor.

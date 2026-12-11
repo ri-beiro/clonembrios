@@ -450,7 +450,7 @@ Nenhuma duração de rota ou escala será alterada.`)) return;
             const rows = s.filtrados.slice(inicio, inicio + lim);
             body.innerHTML = rows.length ? rows.map(r => {
                 const idx = s.dados.indexOf(r);
-                const info = r.sem_rota ? 'Rota não encontrada' : !r.completo ? 'KM/tempo pendentes' : r.divergente ? 'Valores diferentes em outras rotas' : 'Completo';
+                const info = r.sem_rota ? 'Rota não encontrada' : r.localizacao_divergente ? 'Endereço/coordenadas divergentes' : !r.completo ? 'KM/tempo pendentes' : r.divergente ? 'Valores diferentes em outras rotas' : 'Completo';
                 const cad = consultarLojaOffload(r.sigla_loja);
                 const descricao = !s.offloadAtivo ? 'Indisponível' : cad?.offload_minutos != null
                     ? formatoMinutosOffload(cad.offload_minutos) : cad?.situacao_cadastro === 'Inativa' ? 'Inativa' : 'Pendente';
@@ -473,6 +473,24 @@ Nenhuma duração de rota ou escala será alterada.`)) return;
             if (previous) previous.disabled = s.pagina === 0;
             if (next) next.disabled = inicio + lim >= s.filtrados.length;
         },
+        async abrirReferenciasV9820() {
+            const dlg=document.getElementById('modal-referencias-v9820');
+            try {
+                const d=await api('referencias_v9820'),q=s=>dlg.querySelector(s),form=dlg.querySelector('form');
+                const origem=q('[data-ref-origem]'),destino=q('[data-ref-destino]'),tipo=q('[data-ref-tipo]'),km=q('[data-ref-km]'),min=q('[data-ref-min]'),ev=q('[data-ref-evidencia]'),conf=q('[data-ref-confirmar]'),msg=q('[data-ref-msg]'),lista=q('[data-ref-lista]');
+                form.reset();msg.textContent='';lista.replaceChildren();
+                const preencher=(el,items)=>{el.replaceChildren();for(const [v,label,disabled] of items){const op=document.createElement('option');op.value=v;op.textContent=label;op.disabled=!!disabled;el.append(op);}};
+                const pontos=Object.entries(d.pontos).map(([k,p])=>[k,`${k==='CD'?'Centro de Distribuição':k.slice(2)}${p?'':' · ponto pendente/divergente'}`,!p]);
+                preencher(origem,[['','Selecione',false],...pontos]);preencher(destino,[['','Selecione',false],...pontos]);preencher(tipo,[['','Selecione',false],...Object.entries(d.tipos)]);
+                let atual=null;
+                const mostrar=()=>{atual=d.trechos.find(x=>x.vigente&&x.origem===origem.value&&x.destino===destino.value&&String(x.id_tipo_veiculo)===tipo.value)||null;km.value=atual?.distancia_km??'';min.value=atual?.tempo_minutos??'';ev.value=atual?.evidencia??'';conf.checked=false;const a=d.pontos[origem.value],b=d.pontos[destino.value];q('[data-ref-pontos]').textContent=a&&b?`${a.endereco} (${a.lat}, ${a.lng}) → ${b.endereco} (${b.lat}, ${b.lng})`:'';};
+                origem.onchange=destino.onchange=tipo.onchange=mostrar;mostrar();
+                for(const r of d.trechos){const p=document.createElement('p');p.textContent=`${r.origem} → ${r.destino} · ${r.perfil} · ${r.distancia_km} km / ${r.tempo_minutos} min · ${r.vigente?'Vigente':'Desatualizado: ponto/perfil mudou'}`;lista.append(p);}
+                if(!d.trechos.length)lista.textContent='Nenhum trecho manual registrado.';
+                form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('button[type=submit]');if(btn.disabled)return;btn.disabled=true;try{const a=d.pontos[origem.value],b=d.pontos[destino.value];if(!a||!b||origem.value===destino.value)throw new Error('Selecione dois pontos distintos e válidos.');if(atual&&!confirm('Substituir explicitamente a referência manual já cadastrada?'))return;const r=await api('salvar_referencia_v9820',{origem:origem.value,destino:destino.value,id_tipo_veiculo:tipo.value,perfil:d.tipos[tipo.value],hash_origem:a.hash,hash_destino:b.hash,distancia_km:km.value,tempo_minutos:min.value,evidencia:ev.value,confirmar:conf.checked,token:atual?.token??''});this.showToast(r.msg);dlg.close();await this.abrirReferenciasV9820();}catch(e){msg.textContent=e.message;}finally{btn.disabled=false;}};
+                if(!dlg.open)dlg.showModal();
+            }catch(e){this.showToast(e.message,'error');}
+        },
         abrirCadastroLoja(idx) {
             const row = (typeof idx === 'number' && idx >= 0) ? s.dados[idx] : null;
             s.editando = row;
@@ -483,6 +501,9 @@ Nenhuma duração de rota ou escala será alterada.`)) return;
             document.getElementById('loja-endereco').value = row?.endereco || '';
             document.getElementById('loja-km').value = row?.distancia_km ?? '';
             document.getElementById('loja-minutos').value = row?.tempo_minutos ?? '';
+            const lat=document.getElementById('loja-lat'),lng=document.getElementById('loja-lng');lat.value=row?.lat??'';lng.value=row?.lng??'';
+            const limpar=()=>{document.getElementById('loja-confirmar-localizacao').checked=false;document.getElementById('loja-confirmar-metricas').checked=false;document.getElementById('loja-km').value='';document.getElementById('loja-minutos').value='';};
+            document.getElementById('loja-endereco').oninput=()=>{lat.value='';lng.value='';limpar();};lat.oninput=lng.oninput=limpar;
             document.getElementById('loja-rota').readOnly = !!row;
             document.getElementById('loja-sigla').readOnly = !!row;
             this.openDrawer('modal-loja');
@@ -490,7 +511,9 @@ Nenhuma duração de rota ou escala será alterada.`)) return;
         async salvarCadastroLoja(event) {
             event.preventDefault();
             const row = { id_rota: valor('loja-rota'), sigla_loja: valor('loja-sigla'),
-                endereco: valor('loja-endereco'), distancia_km: valor('loja-km'), tempo_minutos: valor('loja-minutos') };
+                endereco: valor('loja-endereco'), distancia_km: valor('loja-km'), tempo_minutos: valor('loja-minutos'),
+                lat:valor('loja-lat'),lng:valor('loja-lng'),confirmar_localizacao:document.getElementById('loja-confirmar-localizacao').checked,confirmar_novas_metricas:document.getElementById('loja-confirmar-metricas').checked };
+            if(!s.editando&&!row.lat&&!row.lng){delete row.lat;delete row.lng;}
             if (s.editando) row.expected_snapshot = s.editando.snapshot;
             await this._executarLojas([row], true, true);
         },
@@ -615,7 +638,7 @@ Nenhuma duração de rota ou escala será alterada.`)) return;
                 const resposta = `Prévia — ${rows.length} vínculos de loja\n`+
                     `Inserir completos: ${c.inserir}\nInserir pendentes: ${c.pendente}\nPreencher vazios: ${c.preencher}\n`+
                     `SUBSTITUIR registros existentes: ${c.substituir}\n${substituicoes ? `Afetados: ${substituicoes}\n` : ''}Sem alteração: ${c.inalterado}\n\n`+
-                    `Nenhum dado de rota, dia da semana ou Gantt será recalculado nesta etapa.\nConfirmar gravação no CD ${this.session.sigla_cd}?`;
+                    `${prev.linhas.filter(x=>x.localizacao_alterada).length} localização(ões) alterada(s): métricas antigas deixam de ser reutilizadas se não confirmadas novamente.\nNenhum dado de rota, dia da semana ou Gantt será recalculado nesta etapa.\nConfirmar gravação no CD ${this.session.sigla_cd}?`;
                 if (!confirm(resposta)) return;
                 const done = await api('aplicar',{linhas:rows,sobrescrever,token:prev.token});
                 const c2=done.contagem;

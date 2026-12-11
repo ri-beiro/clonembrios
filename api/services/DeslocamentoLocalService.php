@@ -33,6 +33,11 @@ class DeslocamentoLocalService {
             $porLoja[$loja][] = $row;
         }
 
+        $locaisDivergentes=[];
+        if($siglaCd==='CDFT')foreach($porLoja as $sigla=>$rows){
+            $end=[];$pts=[];foreach($rows as $r){$e=self::normalizarEndereco($r['endereco']??'');if($e!=='')$end[$e]=true;if(isset($r['lat'],$r['lng']))$pts[number_format((float)$r['lat'],7,'.','').':'.number_format((float)$r['lng'],7,'.','')]=true;}
+            if(count($end)>1||count($pts)>1)$locaisDivergentes[$sigla]=true;
+        }
         $dados = [];
         $pendencias = [];
         foreach ($rotas as $rota) {
@@ -45,8 +50,11 @@ class DeslocamentoLocalService {
                     $pendencias[] = ['rota' => $idRota, 'loja' => $loja, 'motivo' => 'identificacao_ausente'];
                     continue;
                 }
+                if(isset($locaisDivergentes[$chaveLoja])){$pendencias[]=['rota'=>$idRota,'loja'=>$loja,'motivo'=>'localizacao_divergente'];continue;}
                 $linha = $porRota[$chaveRota][$chaveLoja] ?? null;
                 if ($linha !== null) {
+                    $ep=self::normalizarEndereco($parada['endereco']??'');$ec=self::normalizarEndereco($linha['endereco']??'');
+                    if($ep!==''&&$ep!==$ec){$pendencias[]=['rota'=>$idRota,'loja'=>$loja,'motivo'=>'endereco_divergente'];continue;}
                     if (!self::temMetricas($linha)) {
                         $pendencias[] = ['rota' => $idRota, 'loja' => $loja, 'motivo' => 'metricas_incompletas'];
                         continue;
@@ -69,18 +77,22 @@ class DeslocamentoLocalService {
                     }
                     // Nao reutilizar uma loja se o endereco mudou explicitamente.
                     $enderecoPlanilha = self::normalizarEndereco($parada['endereco'] ?? '');
+                    if ($enderecoPlanilha === '') { $pendencias[]=['rota'=>$idRota,'loja'=>$loja,'motivo'=>'endereco_ausente'];continue; }
                     if ($enderecoPlanilha !== '') {
                         $enderecos = array_unique(array_filter(array_map(
                             fn($c) => self::normalizarEndereco($c['endereco'] ?? ''), $candidatos
                         )));
-                        if (count($enderecos) > 1 || (count($enderecos) === 1 && !in_array($enderecoPlanilha, $enderecos, true))) {
+                        if (count($enderecos) !== 1 || !in_array($enderecoPlanilha, $enderecos, true) || count(array_filter($candidatos,fn($c)=>self::normalizarEndereco($c['endereco']??'')===''))>0) {
                             $pendencias[] = ['rota' => $idRota, 'loja' => $loja, 'motivo' => 'endereco_divergente'];
                             continue;
                         }
                     }
+                    $pontos=[];foreach($candidatos as $c){if(isset($c['lat'],$c['lng']))$pontos[number_format((float)$c['lat'],7,'.','').':'.number_format((float)$c['lng'],7,'.','')]=true;}
+                    if(count($pontos)>1){$pendencias[]=['rota'=>$idRota,'loja'=>$loja,'motivo'=>'coordenadas_divergentes'];continue;}
                     $linha = $candidatos[0];
                 }
                 $dados[$idRota][$loja] = [
+                    'endereco'=>(string)($linha['endereco']??''),
                     'tempo_minutos' => (int)$linha['tempo_minutos'],
                     'distancia_km' => (float)$linha['distancia_km'],
                     'lat' => $linha['lat'] === null ? null : (float)$linha['lat'],
@@ -92,7 +104,7 @@ class DeslocamentoLocalService {
     }
 
     private static function normalizarEndereco($valor): string {
-        return strtoupper(preg_replace('/\s+/', ' ', trim((string)$valor)));
+        return strtoupper(preg_replace('/\s+/u', ' ', trim((string)$valor))??'');
     }
 
     private static function temMetricas(array $linha): bool {

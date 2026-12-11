@@ -2271,7 +2271,7 @@ class EscalaEngine {
             else $this->conn->exec('SAVEPOINT mbescala_frota_automatica');
             try {
                 $cadastros = [];
-                foreach (['motoristas_mbescala', 'veiculos_mbescala', 'ajudantes_mbescala'] as $tabela) {
+                foreach (['veiculos_mbescala'] as $tabela) {
                     $lock = $this->conn->prepare("SELECT id FROM {$tabela} WHERE sigla_cd = ? ORDER BY id FOR UPDATE");
                     $lock->execute([$this->sigla_cd]);
                     $cadastros[$tabela] = count($lock->fetchAll(PDO::FETCH_ASSOC));
@@ -2281,45 +2281,44 @@ class EscalaEngine {
                             COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) as horario_saida,
                             COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao_estimada_hs
                      FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
-                     WHERE e.data_escala = ? AND e.id_motorista IS NOT NULL AND e.id_veiculo IS NULL
-                       AND e.status_escala <> 'Cancelada' AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' ORDER BY e.id FOR UPDATE"
+                     WHERE e.data_escala = ? AND e.id_veiculo IS NULL
+                       AND e.status_escala IN ('Prevista','Extra Pendente','Confirmada') AND r.situacao='Ativa' AND COALESCE(e.confirmado_pdf,0)=0 AND COALESCE(e.atraso_minutos,0)=0 AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' ORDER BY e.id FOR UPDATE"
                 );
                 $stmt->execute([$dataStr, $this->sigla_cd]);
                 $alocados = 0;
                 $pendentes = 0;
                 $excluidas = [];
                 $diagnosticosVeiculos = [];
-                foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $esc) {
+                require_once __DIR__ . '/FrotaRepositorio.php';
+                $repo = new FrotaRepositorio($this->conn, $this->sigla_cd);
+                [$inicioSemana,$fimSemana] = FrotaRepositorio::semanaDe($dataStr);
+                $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                $uso = $escalas ? $repo->utilizacaoSemana($inicioSemana,$fimSemana) : [];
+                foreach ($escalas as $esc) {
                     if ($bloqueio = $this->bloqueioPartidaOperacional($dataStr, ProgramacaoViagem::hora($esc))) {
                         $excluidas[$esc['id_rota']] = $bloqueio;
                         $diagnosticosVeiculos[(int)$esc['id']] = [$bloqueio];
                         continue;
                     }
-                    $rota = $esc;
-                    $rota['id'] = $esc['id_rota'];
+                    $catalogo = $repo->candidatos((int)$esc['id'],true);
+                    $candidatos = FrotaRepositorio::ordenarCandidatos($catalogo['veiculos'] ?? [],$uso);
                     $motivosVeiculo = [];
-                    $veiculoId = $this->buscarVeiculoComPrioridade($esc['id_rota'], $rota, $dataStr,
-                        $esc['duracao_estimada_hs'], $esc['id'], $motivosVeiculo);
-                    if (!$veiculoId) {
-                        $diagnosticosVeiculos[(int)$esc['id']] = $motivosVeiculo;
-                        $pendentes++;
-                        continue;
-                    }
-                    if ($bloqueio = $this->bloqueioPartidaOperacional($dataStr, ProgramacaoViagem::hora($esc))) {
-                        $excluidas[$esc['id_rota']] = $bloqueio;
-                        $diagnosticosVeiculos[(int)$esc['id']] = [$bloqueio];
-                        continue;
-                    }
-                    $result = $this->alocarVeiculoSeparado($esc['id'], $veiculoId, $dataStr);
-                    if (($result['status'] ?? '') !== 'sucesso') {
-                        if (!in_array($result['codigo'] ?? '', ['CONFLITO', JornadaPernoite::REPOUSO_NAO_COMPROVADO], true)) {
-                            throw new RuntimeException('Falha ao persistir o lote de veículos.');
+                    $ok = false;
+                    foreach ($candidatos as $c) {
+                        $result = $this->alocarVeiculoSeparado($esc['id'],(int)$c['id'],$dataStr);
+                        if ($result['status'] === 'sucesso') {
+                            $janela = OcupacaoVeiculo::intervalo($dataStr,$esc['horario_saida'],(float)$esc['duracao_estimada_hs'],
+                                (int)$esc['atraso_minutos'],(int)$c['tempo_carregamento_minutos'],(int)$c['tempo_setup_minutos']);
+                            FrotaRepositorio::somarUso($uso,(int)$c['id'],$janela['inicio'],$janela['fim'],$inicioSemana,$fimSemana);
+                            $alocados++; $ok = true; break;
                         }
-                        $diagnosticosVeiculos[(int)$esc['id']] = [($result['codigo'] ?? '') === JornadaPernoite::REPOUSO_NAO_COMPROVADO ? JornadaPernoite::REPOUSO_NAO_COMPROVADO : 'VEICULO_CONFLITO_VALIDACAO'];
-                        $pendentes++;
-                        continue;
+                        if (($result['codigo'] ?? '') !== 'CONFLITO') throw new RuntimeException('Falha ao persistir o lote de veículos.');
+                        $motivosVeiculo[] = 'VEICULO_CONFLITO_VALIDACAO';
                     }
-                    $alocados++;
+                    if (!$ok) {
+                        $diagnosticosVeiculos[(int)$esc['id']] = array_values(array_unique($motivosVeiculo ?: ['SEM_VEICULO_HABILITADO_DISPONIVEL']));
+                        $pendentes++;
+                    }
                 }
                 if ($ownsTransaction) $this->conn->commit();
                 else $this->conn->exec('RELEASE SAVEPOINT mbescala_frota_automatica');
@@ -2801,7 +2800,7 @@ class EscalaEngine {
         if (!$this->conn->inTransaction()) throw new LogicException('A avaliação da frota exige transação ativa.');
         $stmtEsc = $this->conn->prepare(
             "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, e.data_escala, e.atraso_minutos,
-                    r.grupo_exigido, r.is_restrito, r.is_pernoite,
+                    r.grupo_exigido, r.is_restrito, r.is_pernoite, r.situacao, e.confirmado_pdf,
                     e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
                     r.horario_saida,r.duracao_estimada_hs
              FROM escalas_mbescala e
@@ -2815,17 +2814,12 @@ class EscalaEngine {
         $esc = $stmtEsc->fetch(PDO::FETCH_ASSOC);
         if (!$esc) throw new InvalidArgumentException('Escala nao encontrada neste CD.');
         if (ClassificacaoRota::terceirizada($esc)) throw new InvalidArgumentException('Rota terceirizada fora da escala interna.');
-        if ($esc['status_escala'] === 'Cancelada') throw new InvalidArgumentException('Escala cancelada não pode receber veículo.');
-        if (!$esc['id_motorista']) throw new InvalidArgumentException('A escala precisa de um motorista vinculado.');
-        if (MotoristaElegibilidade::exigeAjudante($esc) && !$esc['id_ajudante']) {
-            throw new InvalidArgumentException('A escala precisa de um ajudante vinculado.');
+        if (!in_array($esc['status_escala'], ['Prevista','Extra Pendente','Confirmada'], true)
+            || $esc['situacao'] !== 'Ativa' || (int)$esc['confirmado_pdf'] > 0 || (int)$esc['atraso_minutos'] > 0) {
+            throw new InvalidArgumentException('Viagem fora do fluxo de previsão automática de frota.');
         }
-
         $erroProgramacao = ProgramacaoViagem::rejeicao(['data_escala'=>$data_escala],$esc,$this->sigla_cd);
         if ($erroProgramacao !== null) throw new InvalidArgumentException($erroProgramacao['msg']);
-        if ($this->impedimentoRepousoPlanejado($esc, $data_escala, (int) $id_escala) !== null) {
-            throw new RepousoNaoComprovado();
-        }
 
         $stmtVeic = $this->conn->prepare(
             "SELECT v.id, v.id_tipo_veiculo, t.tempo_carregamento_minutos, t.tempo_setup_minutos
@@ -2844,39 +2838,16 @@ class EscalaEngine {
             'duracao_estimada_hs' => ProgramacaoViagem::duracao($esc), 'atraso_minutos' => $esc['atraso_minutos'],
             'grupo_exigido' => $esc['grupo_exigido'], 'is_restrito' => $esc['is_restrito'],
             'is_pernoite' => $esc['is_pernoite']];
-        // Apenas a prévia (sem mutações) fornece este cache local à viagem.
-        // Uma mesma viagem e tipo têm as mesmas regras de motorista/ajudante.
-        // Nunca reutilizar a disponibilidade da placa; a gravação de cada atribuição não usa cache.
-        $chaveRecursos = (int)$id_escala . ':' . $data_escala . ':' . (string)$veiculo['id_tipo_veiculo'];
-        if ($cacheRecursos !== null && array_key_exists($chaveRecursos, $cacheRecursos)) {
-            if ($cacheRecursos[$chaveRecursos] !== true) throw new InvalidArgumentException($cacheRecursos[$chaveRecursos]);
-        } else {
-            try {
-                if ($esc['id_motorista']) {
-                    $lock = $this->conn->prepare('SELECT id FROM motoristas_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
-                    $lock->execute([$esc['id_motorista'], $this->sigla_cd]);
-                    if (!$lock->fetchColumn() || !$this->validarMotoristaDisponivel($esc['id_motorista'], $rotaEfetiva, $data_escala, $id_escala)) {
-                        throw new InvalidArgumentException('Motorista indisponível para a escala.');
-                    }
-                    $trava = $this->validarTravasDebug($esc['id_motorista'], $rotaEfetiva, $data_escala,
-                        $veiculo['id_tipo_veiculo'], $id_escala);
-                    if ($trava !== true) {
-                        throw new InvalidArgumentException($trava);
-                    }
-                }
-                if ($esc['id_ajudante']) {
-                    $lock = $this->conn->prepare('SELECT id FROM ajudantes_mbescala WHERE id=? AND sigla_cd=? FOR UPDATE');
-                    $lock->execute([$esc['id_ajudante'], $this->sigla_cd]);
-                    if (!$lock->fetchColumn() || !$this->validarAjudanteDisponivel($esc['id_ajudante'], $rotaEfetiva, $data_escala, $id_escala)) {
-                        throw new InvalidArgumentException('Ajudante indisponível para a escala.');
-                    }
-                }
-                if ($cacheRecursos !== null) $cacheRecursos[$chaveRecursos] = true;
-            } catch (InvalidArgumentException $e) {
-                if ($e instanceof RepousoNaoComprovado) throw $e;
-                if ($cacheRecursos !== null) $cacheRecursos[$chaveRecursos] = $e->getMessage();
-                throw $e;
-            }
+        // A reserva de placa não é autorização de trabalho. Não consultar jornada,
+        // motorista, ajudante ou repouso neste caminho exclusivo de frota.
+        if (!isset($veiculo['tempo_carregamento_minutos'],$veiculo['tempo_setup_minutos'])
+            || (int)$veiculo['tempo_carregamento_minutos'] < 0 || (int)$veiculo['tempo_setup_minutos'] < 0) {
+            throw new InvalidArgumentException('Tempos operacionais do tipo de veículo inválidos.');
+        }
+        $janela = ProgramacaoViagem::janelaVeiculo($esc, (int)$veiculo['tempo_carregamento_minutos'],
+            (int)$veiculo['tempo_setup_minutos']);
+        if ($janela['operacional']['inicio'] <= $this->agoraPlanejamento()) {
+            throw new InvalidArgumentException('A janela de preparação do veículo já começou.');
         }
 
         if (!$this->validarVeiculoDisponivel(
@@ -2889,8 +2860,6 @@ class EscalaEngine {
             throw new InvalidArgumentException('Veiculo indisponivel ou com conflito de horario.');
         }
 
-        $janela = ProgramacaoViagem::janelaVeiculo($esc, (int)$veiculo['tempo_carregamento_minutos'],
-            (int)$veiculo['tempo_setup_minutos']);
         return ['escala'=>$esc,'janela'=>$janela['operacional']];
     }
 
@@ -2912,10 +2881,8 @@ class EscalaEngine {
                     $_SESSION['username'] ?? 'sistema', empty($esc['id_veiculo']) ? 'alocou_veiculo' : 'trocou_veiculo',
                     ['id_veiculo' => $esc['id_veiculo']], ['id_veiculo' => $id_veiculo], 'Alocação separada validada.');
             }
-            if ($esc['status_escala'] === 'Prevista') {
-                $this->conn->prepare("UPDATE escalas_mbescala SET status_escala = 'Confirmada' WHERE id = ?")
-                    ->execute([$id_escala]);
-            }
+            // Atribuição exclusiva não confirma a viagem operacional. A confirmação
+            // continua no fluxo que valida motorista, ajudante e demais recursos.
 
             if ($ownsTransaction) $this->conn->commit();
             else $this->conn->exec('RELEASE SAVEPOINT mbescala_veiculo');

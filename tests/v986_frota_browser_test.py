@@ -16,7 +16,7 @@ with sync_playwright() as pw:
         if(acao!=='semanal_automatico') throw Error('Ação inesperada');
         if(window.mode==='timeout'){const e=Error('504');e.httpStatus=504;throw e;}
         const ps=[], pp=[], start=b.apos?.id_escala||0,end=Math.min(window.n,start+b.limite);
-        for(let i=start+1;i<=end;i++){const x={id_escala:i,id_rota:'R'+i,data_escala:'2026-12-13'};if(i%3===0)pp.push({...x,categoria:'SEM_DADOS',motivo:'Repouso'});else ps.push({...x,id_veiculo:i+100,placa:'TEST'+i,inicio_ocupacao:'2026-12-13 08:00:00',fim_ocupacao:'2026-12-13 12:00:00'});}
+        for(let i=start+1;i<=end;i++){const x={id_escala:i,id_rota:'R'+i,data_escala:'2026-12-13'};if(i%3===0)pp.push({...x,categoria:'SEM_DADOS',motivo:'Horário inválido'});else ps.push({...x,id_veiculo:i+100,placa:'TEST'+i,inicio_ocupacao:'2026-12-13 08:00:00',fim_ocupacao:'2026-12-13 12:00:00'});}
         const seg={limite:b.limite,analisadas:end-start,apos:b.apos,proximo:end<window.n?{data:'2026-12-13',ordem_hora:28800,id_escala:end}:null,sem_veiculo:window.n-window.gravadas,anteriores:0,posteriores:window.n-end};window.gravadas+=ps.length;
         if(window.mode==='cd')window.APP_SESSION.sigla_cd='CDJD';
         return {...base,pedido:window.mode==='pedido'?'errado':b.pedido,metricas:{analise_ms:10,gravacao_ms:10},token:'a'.repeat(64),compatibilidade_fisica:'UNKNOWN',propostas:ps,pendencias:pp,segmento:seg,resumo:{processadas:end-start,propostas:ps.length,pendentes:pp.length,inviaveis:0,indisponiveis:0,sem_dados:pp.length,aguardando_recurso:0,alocadas_na_semana:window.gravadas-ps.length},recibo:{status:'sucesso',idempotente:false,alocadas:ps.length,alocacoes:window.mode==='recibo'?[]:ps,compatibilidade_fisica:'UNKNOWN'}};
@@ -26,7 +26,7 @@ with sync_playwright() as pw:
     def calls():return page.evaluate('window.calls')
     def start():el('prever').click()
     def ok():expect(el('status')).to_contain_text('Processamento concluído');expect(el('fechar')).to_be_enabled()
-    abrir();start();ok();expect(el('total')).to_contain_text('494/494');expect(el('total')).to_contain_text('330 confirmadas');expect(el('resumo')).to_contain_text('Tempo total');
+    abrir();start();ok();expect(el('total')).to_contain_text('494/494');expect(el('total')).to_contain_text('330 veículos atribuídos');expect(el('resumo')).to_contain_text('Tempo total');
     post=[x for x in calls() if x['acao']=='semanal_automatico'];assert len(post)<40 and post[0]['b']['limite']==5 and max(x['b']['limite'] for x in post)==20 and len({x['b']['pedido'] for x in post})==len(post)
     print(f'PASS 494 viagens em {len(post)} requisições de lote, adaptação 5–20 e conferência final')
     abrir(4,'timeout');start();expect(el('status')).to_contain_text('Gravação deste lote não comprovada');assert len(calls())==2

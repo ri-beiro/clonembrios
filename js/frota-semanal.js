@@ -61,7 +61,7 @@
         const total = estado?.sem_veiculo;
         barra.max = Math.max(1, total ?? registros.length);
         barra.value = Math.min(barra.max, registros.length);
-        obter('total').textContent = `${registros.length}/${total ?? 'total a conferir'} viagens analisadas nesta consulta · ${confirmadas} confirmadas · ${propostas} em validação · ${pendentes.length} pendentes · ${incertas} com gravação a conferir. ${estado ? `${estado.alocadas} já alocadas no início.` : ''}`;
+        obter('total').textContent = `${registros.length}/${total ?? 'total a conferir'} viagens analisadas nesta consulta · ${confirmadas} veículos atribuídos · ${propostas} em validação · ${pendentes.length} pendentes · ${incertas} com gravação a conferir. ${estado ? `${estado.alocadas} já alocadas no início.` : ''}`;
         acumuladas.replaceChildren(...pendentes.map(p => {
             const li = document.createElement('li');
             const motivos = Object.entries(p.motivos_candidatos || {}).map(([m,n]) => `${n} × ${m}`).join(' | ');
@@ -75,7 +75,7 @@
             const base = estado.dias.find(d => d.data === data);
             const itens = registros.filter(p => p.data_escala === data);
             const div = document.createElement('div');
-            div.textContent = `${app._formatDateBr(data)} · ${itens.length}/${base?.sem_veiculo ?? 0} analisadas · ${itens.filter(p => p.situacao === 'Confirmada').length} confirmadas`;
+            div.textContent = `${app._formatDateBr(data)} · ${itens.length}/${base?.sem_veiculo ?? 0} analisadas · ${itens.filter(p => p.situacao === 'Confirmada').length} veículos atribuídos`;
             return div;
         }));
     }
