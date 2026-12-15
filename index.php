@@ -854,6 +854,8 @@ window.fetch = function(resource, config = {}) {
                 <span class="week-label" id="week-label-veic">Semana Atual</span>
                 <button class="week-nav-btn" onclick="app.navegarSemanaVeic(0)"><i class="fa-solid fa-rotate"></i> Hoje</button>
                 <button class="week-nav-btn" onclick="app.navegarSemanaVeic(1)">Próx. <i class="fa-solid fa-chevron-right"></i></button>
+                <input type="file" id="frota-definitiva-arquivo" accept=".pdf,application/pdf" hidden onchange="app.receberDefinitivaDia(event)">
+                <p id="frota-definitiva-status" class="frota-definitiva-status" role="status" aria-live="polite"></p>
                 <div style="margin-left:auto; display:flex; gap:8px; align-items:center; padding-right:40px">
                     <button class="btn btn-secondary btn-sm" onclick="app.mudarPaginaSemanalVeic(-1)"><i class="fa-solid fa-chevron-left"></i></button>
                     <span style="font-size:12px; color:var(--text-muted); font-weight:600" id="pag-semanal-veic-info">Pág 1</span>
@@ -1610,11 +1612,8 @@ window.fetch = function(resource, config = {}) {
             </div>
             <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px; max-width:420px">
                 <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end">
-                    <input type="file" id="gantt-dia-veic-definitiva-arquivo" accept=".pdf,application/pdf" style="display:none" onchange="app.receberDefinitivaDia(event)">
-                    <button type="button" class="btn btn-primary" id="gantt-dia-veic-definitiva" style="display:none" onclick="app.selecionarDefinitivaDia()"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Confirmar Definitiva</button>
                     <button class="btn btn-secondary" onclick="app.fecharGanttDiaVeiculos()"><i class="fa-solid fa-compress"></i> Fechar Timeline Frota</button>
                 </div>
-                <p id="gantt-dia-veic-definitiva-status" role="status" aria-live="polite" style="margin:0; font-size:12px; color:var(--text-muted); text-align:right"></p>
             </div>
         </div>
         <div class="gantt-dia-scroll">

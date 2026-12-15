@@ -5499,8 +5499,7 @@ const app = {
         const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">
             <button type="button" class="mb-week-day-button" onclick="app.abrirGanttDiaVeiculos('${dia}')">
                 <span>${this._formatDateBr(dia)}</span><span>${diasSemana[indice]} <i class="fa-solid fa-clock" aria-hidden="true"></i></span>
-                ${data.definitivas?.[dia] ? `<span class="mb-week-definitiva" title="Confirmado pela definitiva v${Number(data.definitivas[dia].versao)}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Definitiva</span>` : ''}
-            </button><div class="mb-week-ruler" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></th>`).join('');
+            </button>${this._definitivaCabecalho(data, dia, hoje)}<div class="mb-week-ruler" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></th>`).join('');
         document.getElementById('gantt-veic-head').innerHTML = `<tr><th class="mot-col">Frota</th>${th}</tr>`;
         const editar = this.session.perfil_acesso === 'admin';
         const agora = new Date();
@@ -5954,25 +5953,33 @@ const app = {
         document.getElementById('gantt-dia-veic-ruler').innerHTML = Array.from({length: 24}, (_, h) =>
             `<div class="gantt-dia-hour-tick"><span>${String(h).padStart(2, '0')}h</span></div>`).join('');
         this.renderizarGanttDiaVeiculos(data, dia, modo);
-        const botaoDefinitiva = document.getElementById('gantt-dia-veic-definitiva');
-        if (botaoDefinitiva) botaoDefinitiva.style.display = modo === 'escala' && this.session?.perfil_acesso === 'admin' ? '' : 'none';
-        const statusDefinitiva = document.getElementById('gantt-dia-veic-definitiva-status');
-        if (statusDefinitiva) statusDefinitiva.textContent = '';
         document.getElementById('modal-gantt-dia-veic').classList.add('open');
     },
 
-    // Definitiva diária: botão e seleção do PDF do dia aberto na timeline (V98.24).
-    selecionarDefinitivaDia() {
-        if (this.currentGanttDiaVeicModo !== 'escala' || this.session?.perfil_acesso !== 'admin' || !this.currentGanttDiaVeicDt) return;
-        document.getElementById('gantt-dia-veic-definitiva-arquivo')?.click();
+    // Definitiva diária (V98.24): botão compacto no cabeçalho de cada dia do Gantt de veículos,
+    // fora do botão que expande os horários. Marca do dia confirmado ao lado.
+    _definitivaCabecalho(data, dia, hoje) {
+        const def = data.definitivas?.[dia];
+        const selo = def ? `<span class="mb-week-definitiva" title="Confirmado pela definitiva v${Number(def.versao)}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Definitiva</span>` : '';
+        const botao = this.session?.perfil_acesso === 'admin' && dia >= hoje
+            ? `<button type="button" class="mb-week-def-btn" data-dia="${dia}" title="${def ? 'Reimportar' : 'Importar'} a definitiva de ${this._formatDateBr(dia)}"
+                aria-label="Importar a definitiva de ${this._formatDateBr(dia)}" onclick="event.stopPropagation(); app.selecionarDefinitivaDia('${dia}')">
+                <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>${def ? '' : ' Definitiva'}</button>` : '';
+        return `<div class="mb-week-def-row">${selo}${botao}</div>`;
+    },
+
+    selecionarDefinitivaDia(dia) {
+        if (this.session?.perfil_acesso !== 'admin' || !/^\d{4}-\d{2}-\d{2}$/.test(String(dia || ''))) return;
+        this._definitivaDiaSelecionado = dia;
+        document.getElementById('frota-definitiva-arquivo')?.click();
     },
 
     async receberDefinitivaDia(event) {
         const input = event?.target;
         const arquivo = input?.files?.[0];
         if (input) input.value = '';
-        const dia = this.currentGanttDiaVeicDt;
-        const status = document.getElementById('gantt-dia-veic-definitiva-status');
+        const dia = this._definitivaDiaSelecionado;
+        const status = document.getElementById('frota-definitiva-status');
         if (!arquivo || !dia) return;
         const ehPdf = /\.pdf$/i.test(arquivo.name) || arquivo.type === 'application/pdf';
         if (!ehPdf) {
@@ -5994,7 +6001,7 @@ const app = {
     // V98.24: lê o PDF no navegador (lógica do gerador de programação), pede a prévia
     // ao servidor (executa e desfaz) e só grava ao confirmar.
     async processarDefinitivaDia(dia, arquivo) {
-        const status = document.getElementById('gantt-dia-veic-definitiva-status');
+        const status = document.getElementById('frota-definitiva-status');
         const setStatus = texto => { if (status) status.textContent = texto; };
         if (!window.DefinitivaPdf) {
             this.showToast('O leitor de PDF da definitiva não carregou. Atualize a página (Ctrl+F5).', 'error');
@@ -6074,11 +6081,11 @@ const app = {
             corpo.innerHTML = this._htmlDefinitiva(previa, this._definitiva.lido.avisos || []);
             const util = ['atualizada','nova','cancelada','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
             confirmar.disabled = !util;
-            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = previa.msg;
         } catch (error) {
             corpo.innerHTML = `<p class="definitiva-alerta is-bad">${escHtml(error.message)}</p>`;
-            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = 'Definitiva não aplicada: ' + error.message;
         }
     },
@@ -6097,7 +6104,7 @@ const app = {
             document.getElementById('modal-definitiva').classList.remove('open');
             const alerta = r.contagens.sem_placa > 0 || r.motoristas.length > 0;
             this.showToast(r.msg + (r.motoristas.length ? ` Atenção: ${r.motoristas.length} alerta(s) de motorista.` : ''), alerta ? 'warning' : 'success', alerta ? 12000 : 6000);
-            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = `(v${r.versao}) ${r.msg}`;
             this._definitiva = null;
             this.carregarFrota();

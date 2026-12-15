@@ -1639,3 +1639,11 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 .mb-week-definitiva { display: block; font-size: 10px; font-weight: 700; color: #16a34a; margin-top: 2px; }
 
 #definitiva-confirmar:disabled { opacity: .4; cursor: not-allowed; filter: grayscale(.6); }
+
+/* V98.24: definitiva no cabeçalho do dia (fora do botão que expande os horários). */
+#view-gantt-veiculos .mb-week-def-row { display:flex; align-items:center; justify-content:space-between; gap:4px; min-height:22px; padding:0 7px 4px; }
+#view-gantt-veiculos .mb-week-def-row .mb-week-definitiva { display:inline-flex; align-items:center; gap:3px; margin:0; }
+#view-gantt-veiculos .mb-week-def-btn { margin-left:auto; display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border:1px solid var(--border); border-radius:999px; background:transparent; color:var(--text-muted); font:600 10px/1.4 var(--font-ui); cursor:pointer; white-space:nowrap; }
+#view-gantt-veiculos .mb-week-def-btn:hover, #view-gantt-veiculos .mb-week-def-btn:focus-visible { color:var(--accent); border-color:var(--accent); background:var(--accent-soft); outline:none; }
+.frota-definitiva-status { margin:0 0 0 12px; font-size:12px; color:var(--text-muted); max-width:520px; }
+.frota-definitiva-status:empty { display:none; }
