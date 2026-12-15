@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=98.23.0">
+    <link rel="stylesheet" href="css/style.css?v=98.24.0">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -827,7 +827,7 @@ window.fetch = function(resource, config = {}) {
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; padding: 0 40px;">
                 <div>
                     <h1 style="font-size:24px; font-weight:800"><i class="fa-solid fa-truck-ramp-box text-brand"></i> Escala da Frota</h1>
-                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.23 · <span id="frota-gantt-versao">Aguardando interface</span></p>
+                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.24 · <span id="frota-gantt-versao">Aguardando interface</span></p>
                     <p class="frota-legenda-giros" aria-label="Legenda da Escala da Frota"><span class="gd-dot giro-1"></span>1º giro <span class="gd-dot giro-2"></span>2º <span class="gd-dot giro-3"></span>3º <span class="gd-dot giro-4"></span>4º · <span class="gd-dot" style="background:#23966c"></span>carregamento · <span class="gd-dot" style="background:#c3913b"></span>setup · <i class="fa-solid fa-stopwatch" style="color:#f59e0b"></i> ajuste de tempo</p>
                 </div>
                 <?php if (getPerfil() === 'admin'): ?>
@@ -1593,6 +1593,7 @@ window.fetch = function(resource, config = {}) {
         <div class="gantt-dia-header">
             <div class="gantt-dia-title-area">
                 <h2 id="gantt-dia-veic-title"></h2>
+                <p id="gantt-dia-veic-definitiva-selo" class="definitiva-selo" hidden></p>
                 <div class="gantt-dia-legend">
                     <span class="gd-leg"><span class="gd-dot" style="background:#6366f1"></span> Rota</span>
                     <span class="gd-leg"><span class="gd-dot" style="background:repeating-linear-gradient(-45deg,#f59e0b,#f59e0b 3px,transparent 3px,transparent 7px)"></span> Setup/Limpeza</span>
@@ -1623,6 +1624,25 @@ window.fetch = function(resource, config = {}) {
                     <div class="gantt-dia-ruler" id="gantt-dia-veic-ruler"></div>
                 </div>
                 <div id="gantt-dia-veic-rows"></div>
+            </div>
+        </div>
+    </div>
+</div>
+<div id="modal-definitiva" class="definitiva-overlay" role="dialog" aria-modal="true" aria-labelledby="definitiva-titulo">
+    <div class="definitiva-panel">
+        <div class="definitiva-header">
+            <div>
+                <h3 id="definitiva-titulo"><i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Definitiva do dia</h3>
+                <p id="definitiva-sub" class="definitiva-sub"></p>
+            </div>
+            <button type="button" class="close-btn" aria-label="Fechar" onclick="app.fecharDefinitiva()"><i class="fa-solid fa-times" aria-hidden="true"></i></button>
+        </div>
+        <div id="definitiva-corpo" class="definitiva-corpo" role="status" aria-live="polite"></div>
+        <div class="definitiva-rodape">
+            <label class="definitiva-opcao"><input type="checkbox" id="definitiva-cancelar" checked onchange="app.definitivaOpcaoAlterada()"> Cancelar as viagens do dia que não constam no PDF</label>
+            <div class="definitiva-acoes">
+                <button type="button" class="btn btn-secondary" onclick="app.fecharDefinitiva()">Fechar</button>
+                <button type="button" class="btn btn-primary" id="definitiva-confirmar" onclick="app.confirmarDefinitiva()" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar e distribuir</button>
             </div>
         </div>
     </div>
@@ -2376,7 +2396,8 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/app.js?v=98.23.0"></script>
+<script src="js/definitiva-pdf.js?v=98.24.0"></script>
+<script src="js/app.js?v=98.24.0"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>

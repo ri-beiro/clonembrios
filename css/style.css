@@ -1593,3 +1593,47 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 .ajuste-previa th, .ajuste-previa td { text-align: left; padding: 3px 4px; }
 .ajuste-previa .alerta { color: var(--status-red, #dc2626); font-weight: 600; }
 #troca-veic-conflito ul, .ajuste-previa ul { margin: 6px 0 0 18px; }
+
+/* ── V98.24: Definitiva diária ── */
+.definitiva-overlay {
+    position: fixed; inset: 0; z-index: 2100; display: flex; align-items: center; justify-content: center;
+    background: rgba(8, 12, 24, .55); opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .2s ease, visibility .2s ease; padding: 24px;
+}
+.definitiva-overlay.open { opacity: 1; visibility: visible; pointer-events: auto; }
+.definitiva-panel {
+    width: min(1100px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+    background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--r-xl, 16px);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
+}
+.definitiva-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--border); }
+.definitiva-header h3 { margin: 0; font-size: 18px; color: var(--accent); }
+.definitiva-sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
+.definitiva-corpo { padding: 16px 22px; overflow: auto; flex: 1; font-size: 13px; }
+.definitiva-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 22px; border-top: 1px solid var(--border); }
+.definitiva-opcao { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.definitiva-acoes { display: flex; gap: 8px; }
+.definitiva-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.definitiva-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg-base); }
+.definitiva-card strong { display: block; font-size: 20px; color: var(--text-main, inherit); }
+.definitiva-card span { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .03em; }
+.definitiva-card.is-ok strong { color: #16a34a; }
+.definitiva-card.is-warn strong { color: #d97706; }
+.definitiva-card.is-bad strong { color: #dc2626; }
+.definitiva-alerta { border-left: 4px solid #d97706; background: rgba(217, 119, 6, .08); padding: 8px 12px; border-radius: 6px; margin: 0 0 10px; }
+.definitiva-alerta.is-bad { border-color: #dc2626; background: rgba(220, 38, 38, .08); }
+.definitiva-secao { margin: 14px 0 6px; font-size: 13px; font-weight: 700; }
+.definitiva-tabela { width: 100%; border-collapse: collapse; font-size: 12px; }
+.definitiva-tabela th, .definitiva-tabela td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.definitiva-tabela th { color: var(--text-muted); font-weight: 600; position: sticky; top: 0; background: var(--bg-surface); }
+.definitiva-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.definitiva-tag.atualizada { background: rgba(59, 111, 182, .15); color: #3b6fb6; }
+.definitiva-tag.nova { background: rgba(22, 163, 74, .15); color: #16a34a; }
+.definitiva-tag.cancelada { background: rgba(220, 38, 38, .14); color: #dc2626; }
+.definitiva-tag.sem_alteracao, .definitiva-tag.mantida { background: rgba(100, 116, 139, .15); color: #64748b; }
+.definitiva-tag.ausente, .definitiva-tag.ambigua { background: rgba(217, 119, 6, .15); color: #d97706; }
+.definitiva-tag.outro_dia, .definitiva-tag.nao_cadastrada, .definitiva-tag.terceirizada, .definitiva-tag.inativa { background: rgba(100, 116, 139, .1); color: #94a3b8; }
+.definitiva-detalhe { color: var(--text-muted); font-size: 11px; }
+.definitiva-selo { margin: -4px 0 8px; font-size: 12px; font-weight: 700; color: #16a34a; }
+.definitiva-selo i { margin-right: 4px; }
+.mb-week-definitiva { display: block; font-size: 10px; font-weight: 700; color: #16a34a; margin-top: 2px; }

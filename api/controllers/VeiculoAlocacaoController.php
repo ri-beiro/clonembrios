@@ -83,6 +83,10 @@ class VeiculoAlocacaoController
                 case 'ajuste_tempo':
                     $this->ajustarTempo($data);
                     return;
+                case 'definitiva_previa':
+                case 'definitiva_confirmar':
+                    $this->definitiva($data, $action === 'definitiva_confirmar');
+                    return;
                 default:
                     $this->responder(404, ['status'=>'erro', 'msg'=>'Ação de frota não encontrada.']);
                     return;
@@ -145,6 +149,14 @@ class VeiculoAlocacaoController
             case 'historico':
                 $this->periodo($action === 'historico');
                 return;
+            case 'definitiva_estado':
+                require_once __DIR__ . '/../services/DefinitivaDiaria.php';
+                $inicio = $this->dia($_GET['inicio'] ?? null);
+                $fim = $this->dia($_GET['fim'] ?? null);
+                if ($fim < $inicio || $inicio->diff($fim)->days > 62) throw new InvalidArgumentException('Período inválido.');
+                $this->responder(200, ['status'=>'sucesso', 'dias'=>(new DefinitivaDiaria($this->db, $this->sigla_cd))
+                    ->estado($inicio->format('Y-m-d'), $fim->format('Y-m-d'))]);
+                return;
             case 'candidatos':
                 $id = FrotaRepositorio::inteiro($_GET['id_escala'] ?? null, 'Escala inválida.');
                 $dados = $this->frota->candidatos($id);
@@ -173,6 +185,25 @@ class VeiculoAlocacaoController
             default:
                 $this->responder(404, ['status'=>'erro', 'msg'=>'Ação de frota não encontrada.']);
         }
+    }
+
+    /** V98.24: definitiva diária — prévia (executa e desfaz) e confirmação (mesmo cálculo, gravado). */
+    private function definitiva(array $data, bool $confirmar): void
+    {
+        require_once __DIR__ . '/../services/DefinitivaDiaria.php';
+        $cancelar = $data['cancelar_ausentes'] ?? true;
+        if (!is_bool($cancelar)) throw new InvalidArgumentException('Opção de cancelamento inválida.');
+        $usuario = (int)($_SESSION['user_id'] ?? 0);
+        $username = (string)($_SESSION['username'] ?? 'sistema');
+        if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+        $tic = microtime(true);
+        $resultado = (new DefinitivaDiaria($this->db, $this->sigla_cd))->processar(
+            $data['dia'] ?? null, $data, $confirmar, $data['token'] ?? null, $cancelar, $usuario, $username);
+        unset($resultado['_lojas']);
+        $resultado['duracao_ms'] = (int)((microtime(true) - $tic) * 1000);
+        error_log('[MBEscala/Definitiva] ' . ($confirmar ? 'confirmada' : 'previa') . ' CD=' . $this->sigla_cd
+            . ' dia=' . $resultado['dia'] . ' ms=' . $resultado['duracao_ms']);
+        $this->responder(200, $resultado);
     }
 
     private function periodo(bool $historico): void
@@ -204,6 +235,8 @@ class VeiculoAlocacaoController
             $pagina = FrotaRepositorio::inteiro($_GET['pagina_pendencias'] ?? 1, 'Página de pendências inválida.');
             $resposta += $this->frota->pendencias($resposta['inicio'], $resposta['fim'], $pagina);
             $resposta['conflitos'] = FrotaRepositorio::conflitos($escalas, $paradas, $veiculos);
+            require_once __DIR__ . '/../services/DefinitivaDiaria.php';
+            $resposta['definitivas'] = (new DefinitivaDiaria($this->db, $this->sigla_cd))->estado($resposta['inicio'], $resposta['fim']);
         }
         $this->db->commit();
         $this->responder(200, $resposta);

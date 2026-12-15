@@ -5493,12 +5493,13 @@ const app = {
     renderGanttVeiculos(data) {
         const dias = this._diasFrota(data);
         const versao = document.getElementById('frota-gantt-versao');
-        if (versao) versao.textContent = 'Gantt V98.23 carregado';
+        if (versao) versao.textContent = 'Gantt V98.24 carregado';
         const hoje = this._dataFrotaISO(new Date());
         const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
         const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">
             <button type="button" class="mb-week-day-button" onclick="app.abrirGanttDiaVeiculos('${dia}')">
                 <span>${this._formatDateBr(dia)}</span><span>${diasSemana[indice]} <i class="fa-solid fa-clock" aria-hidden="true"></i></span>
+                ${data.definitivas?.[dia] ? `<span class="mb-week-definitiva" title="Confirmado pela definitiva v${Number(data.definitivas[dia].versao)}"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Definitiva</span>` : ''}
             </button><div class="mb-week-ruler" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></th>`).join('');
         document.getElementById('gantt-veic-head').innerHTML = `<tr><th class="mot-col">Frota</th>${th}</tr>`;
         const editar = this.session.perfil_acesso === 'admin';
@@ -5960,8 +5961,7 @@ const app = {
         document.getElementById('modal-gantt-dia-veic').classList.add('open');
     },
 
-    // Definitiva diária (etapa 1): botão e seleção do PDF do dia aberto na timeline.
-    // A leitura e a conciliação do PDF entram em processarDefinitivaDia().
+    // Definitiva diária: botão e seleção do PDF do dia aberto na timeline (V98.24).
     selecionarDefinitivaDia() {
         if (this.currentGanttDiaVeicModo !== 'escala' || this.session?.perfil_acesso !== 'admin' || !this.currentGanttDiaVeicDt) return;
         document.getElementById('gantt-dia-veic-definitiva-arquivo')?.click();
@@ -5991,8 +5991,193 @@ const app = {
         if (status && resultado?.msg) status.textContent += ' ' + resultado.msg;
     },
 
+    // V98.24: lê o PDF no navegador (lógica do gerador de programação), pede a prévia
+    // ao servidor (executa e desfaz) e só grava ao confirmar.
     async processarDefinitivaDia(dia, arquivo) {
-        return {status: 'pendente', msg: 'A leitura da definitiva ainda não foi ligada; nada foi alterado na escala.'};
+        const status = document.getElementById('gantt-dia-veic-definitiva-status');
+        const setStatus = texto => { if (status) status.textContent = texto; };
+        if (!window.DefinitivaPdf) {
+            this.showToast('O leitor de PDF da definitiva não carregou. Atualize a página (Ctrl+F5).', 'error');
+            return {status: 'erro', msg: 'Leitor de PDF indisponível.'};
+        }
+        let lido;
+        try {
+            setStatus(`Lendo ${arquivo.name}…`);
+            const buffer = await arquivo.arrayBuffer();
+            lido = await window.DefinitivaPdf.ler(buffer.slice(0), (p, total) => setStatus(`Lendo página ${p} de ${total}…`));
+            lido.hash = await this._hashArquivo(buffer);
+        } catch (error) {
+            console.warn('[MBEscala] Falha ao ler o PDF da definitiva', error);
+            const msg = 'Não foi possível ler este PDF. Confira se é o PDF da programação/definitiva (com texto, não imagem).';
+            setStatus(msg);
+            this.showToast(msg, 'error', 8000);
+            return {status: 'erro', msg};
+        }
+        if (!lido.viagens.length) {
+            const msg = `Nenhuma rota foi reconhecida nas ${lido.paginas} página(s) do PDF.`;
+            setStatus(msg);
+            this.showToast(msg, 'error', 8000);
+            return {status: 'erro', msg};
+        }
+        this._definitiva = {dia, arquivo: {nome: arquivo.name, hash: lido.hash}, lido, previa: null};
+        setStatus(`${lido.viagens.length} rota(s) lidas em ${lido.paginas} página(s). Calculando a prévia…`);
+        document.getElementById('definitiva-cancelar').checked = true;
+        this._abrirDefinitiva();
+        await this._previaDefinitiva();
+        return {status: 'previa'};
+    },
+
+    async _hashArquivo(buffer) {
+        try {
+            const digest = await crypto.subtle.digest('SHA-256', buffer);
+            return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (_) { return null; }
+    },
+
+    _payloadDefinitiva() {
+        const d = this._definitiva;
+        return {
+            dia: d.dia, arquivo: d.arquivo, faturamento: d.lido.faturamento,
+            cancelar_ausentes: document.getElementById('definitiva-cancelar').checked,
+            viagens: d.lido.viagens.map(v => ({rota: v.rota, carregamento: v.carregamento ? {data: v.carregamento.data, hora: v.carregamento.hora} : null,
+                tipo_veiculo: v.tipo_veiculo, lojas: v.lojas.map(l => ({sigla: l.sigla, data: l.data, hora: l.hora, caixas: l.caixas}))})),
+        };
+    },
+
+    _abrirDefinitiva() {
+        const d = this._definitiva;
+        document.getElementById('definitiva-titulo').innerHTML = `<i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Definitiva · ${escHtml(this._formatDateBr(d.dia))}`;
+        document.getElementById('definitiva-sub').textContent = `${d.arquivo.nome} · ${d.lido.paginas} página(s) · ${d.lido.viagens.length} rota(s) lidas`
+            + (d.lido.faturamento ? ` · faturamento ${this._formatDateBr(d.lido.faturamento)}` : '');
+        document.getElementById('modal-definitiva').classList.add('open');
+    },
+
+    fecharDefinitiva() {
+        if (this._definitivaOcupada) return;
+        document.getElementById('modal-definitiva')?.classList.remove('open');
+    },
+
+    definitivaOpcaoAlterada() {
+        if (this._definitiva) this._previaDefinitiva();
+    },
+
+    async _previaDefinitiva() {
+        const corpo = document.getElementById('definitiva-corpo');
+        const confirmar = document.getElementById('definitiva-confirmar');
+        confirmar.disabled = true;
+        this._definitiva.previa = null;
+        corpo.innerHTML = '<p><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Comparando com a escala do dia e simulando a distribuição dos caminhões…</p>';
+        try {
+            const previa = await this._fetchJson(`${this.API_URL}/veiculo_alocacao/definitiva_previa`, {
+                method: 'POST', body: JSON.stringify(this._payloadDefinitiva())});
+            this._definitiva.previa = previa;
+            corpo.innerHTML = this._htmlDefinitiva(previa, this._definitiva.lido.avisos || []);
+            const util = ['atualizada','nova','cancelada','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
+            confirmar.disabled = !util;
+            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            if (status) status.textContent = previa.msg;
+        } catch (error) {
+            corpo.innerHTML = `<p class="definitiva-alerta is-bad">${escHtml(error.message)}</p>`;
+        }
+    },
+
+    async confirmarDefinitiva() {
+        const d = this._definitiva;
+        if (!d?.previa?.token) return;
+        const botao = document.getElementById('definitiva-confirmar');
+        botao.disabled = true;
+        botao.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Aplicando…';
+        this._definitivaOcupada = true;
+        try {
+            const r = await this._fetchJson(`${this.API_URL}/veiculo_alocacao/definitiva_confirmar`, {
+                method: 'POST', body: JSON.stringify({...this._payloadDefinitiva(), token: d.previa.token})});
+            this._definitivaOcupada = false;
+            document.getElementById('modal-definitiva').classList.remove('open');
+            const alerta = r.contagens.sem_placa > 0 || r.motoristas.length > 0;
+            this.showToast(r.msg + (r.motoristas.length ? ` Atenção: ${r.motoristas.length} alerta(s) de motorista.` : ''), alerta ? 'warning' : 'success', alerta ? 12000 : 6000);
+            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            if (status) status.textContent = `(v${r.versao}) ${r.msg}`;
+            this._definitiva = null;
+            this.carregarFrota();
+        } catch (error) {
+            this._definitivaOcupada = false;
+            this.showToast(error.message, 'error', 9000);
+            if (error.httpStatus === 409) await this._previaDefinitiva();
+        } finally {
+            botao.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar e distribuir';
+        }
+    },
+
+    _htmlDefinitiva(p, avisosLeitura) {
+        const c = p.contagens;
+        const h = (v) => { if (v == null) return '—'; const m = Math.round(Number(v) * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+        const card = (n, rotulo, cls = '') => `<div class="definitiva-card ${cls}"><strong>${n}</strong><span>${rotulo}</span></div>`;
+        const rotulos = {atualizada: 'Horário atualizado', nova: 'Nova', cancelada: 'Cancelada', sem_alteracao: 'Sem alteração',
+            mantida: 'Mantida', ausente: 'Fora do PDF', outro_dia: 'Outro dia', nao_cadastrada: 'Não cadastrada',
+            terceirizada: 'Terceirizada', inativa: 'Rota inativa', ambigua: 'Duplicada no dia'};
+        let html = `<div class="definitiva-cards">
+            ${card(c.atualizada, 'horários atualizados', c.atualizada ? 'is-ok' : '')}
+            ${card(c.nova, 'viagens novas', c.nova ? 'is-ok' : '')}
+            ${card(c.cancelada + c.ausente, p.cancelar_ausentes ? 'fora do PDF (canceladas)' : 'fora do PDF (mantidas)', (c.cancelada + c.ausente) ? 'is-warn' : '')}
+            ${card(c.sem_alteracao + c.mantida, 'sem alteração')}
+            ${card(c.placas_distribuidas, 'placas distribuídas', c.placas_distribuidas ? 'is-ok' : '')}
+            ${card(c.sem_placa, 'viagens sem placa', c.sem_placa ? 'is-bad' : 'is-ok')}
+            ${card(`${c.com_placa}/${c.viagens_no_dia}`, 'cobertura de frota no dia')}
+        </div>`;
+        for (const a of p.avisos || []) html += `<p class="definitiva-alerta is-bad">${escHtml(a)}</p>`;
+        for (const a of p.frota.avisos || []) html += `<p class="definitiva-alerta">${escHtml(a)}</p>`;
+        for (const m of p.motoristas || []) html += `<p class="definitiva-alerta">${escHtml(m.msg)}</p>`;
+        if (avisosLeitura.length) html += `<details><summary class="definitiva-detalhe">${avisosLeitura.length} aviso(s) da leitura do PDF</summary><ul>${avisosLeitura.map(a => `<li>${escHtml(a)}</li>`).join('')}</ul></details>`;
+
+        const ordem = ['nova','atualizada','cancelada','ausente','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
+        const viagens = [...p.viagens].sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.rota).localeCompare(String(b.rota), undefined, {numeric: true}));
+        const relevantes = viagens.filter(v => v.situacao !== 'outro_dia');
+        const outros = viagens.filter(v => v.situacao === 'outro_dia');
+        const difs = (d) => {
+            if (!d) return '';
+            const partes = [];
+            if (d.incluidas?.length) partes.push(`+ ${d.incluidas.join(', ')}`);
+            if (d.removidas?.length) partes.push(`− ${d.removidas.join(', ')}`);
+            if (d.sequencia_alterada) partes.push('sequência alterada');
+            if (d.horarios?.length) partes.push(d.horarios.slice(0, 4).join(', ') + (d.horarios.length > 4 ? '…' : ''));
+            return partes.length ? `<div class="definitiva-detalhe">Lojas: ${escHtml(partes.join(' · '))}</div>` : '';
+        };
+        html += `<p class="definitiva-secao">Viagens do dia (${relevantes.length})</p>
+            <table class="definitiva-tabela"><thead><tr><th>Rota</th><th>Situação</th><th>Saída</th><th>Duração</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
+            ${relevantes.map(v => {
+                const saida = v.saida_nova && v.saida_nova !== v.saida_anterior ? `${escHtml(v.saida_anterior || '—')} → <strong>${escHtml(v.saida_nova)}</strong>` : escHtml(v.saida_nova || v.saida_anterior || '—');
+                const dur = v.duracao_nova != null && v.duracao_anterior != null && Math.abs(v.duracao_nova - v.duracao_anterior) >= 0.01
+                    ? `${h(v.duracao_anterior)} → <strong>${h(v.duracao_nova)}</strong>` : h(v.duracao_nova ?? v.duracao_anterior);
+                const placa = v.placa === v.placa_final ? escHtml(v.placa_final || '—')
+                    : `${escHtml(v.placa || '—')} → <strong>${escHtml(v.placa_final || 'sem placa')}</strong>`;
+                const obs = [v.motivo, ...(v.avisos || [])].filter(Boolean).map(t => `<div class="definitiva-detalhe">${escHtml(t)}</div>`).join('');
+                return `<tr><td><strong>${escHtml(v.rota)}</strong></td><td><span class="definitiva-tag ${escHtml(v.situacao)}">${escHtml(rotulos[v.situacao] || v.situacao)}</span>${obs}</td>
+                    <td>${saida}</td><td>${dur}</td><td>${v.lojas != null ? `${v.lojas} loja(s) · ${v.caixas ?? 0} cx` : '—'}${difs(v.diferencas)}</td>
+                    <td>${placa}</td><td>${escHtml(v.motorista_final || v.motorista || '—')}</td></tr>`;
+            }).join('')}</tbody></table>`;
+        if (p.frota.removidas.length) {
+            html += `<p class="definitiva-secao">Placas retiradas por conflito de horário (${p.frota.removidas.length})</p><ul>${p.frota.removidas.map(r =>
+                `<li>Rota ${escHtml(r.rota)} (${escHtml(this._formatDateBr(r.data))}): placa ${escHtml(r.placa)} ficou com a Rota ${escHtml(r.conflito_com)}.</li>`).join('')}</ul>`;
+        }
+        if (p.frota.pendentes.length) {
+            html += `<p class="definitiva-secao">Sem placa após a distribuição (${p.frota.pendentes.length})</p><ul>${p.frota.pendentes.map(r =>
+                `<li>Rota ${escHtml(r.rota)} (${escHtml(this._formatDateBr(r.data))}): ${escHtml(r.motivo)}</li>`).join('')}</ul>`;
+        }
+        if (outros.length) {
+            html += `<details><summary class="definitiva-detalhe">${outros.length} rota(s) do PDF pertencem a outros dias e foram ignoradas</summary><p class="definitiva-detalhe">${outros.map(v => escHtml(`${v.rota} (${v.motivo || ''})`)).join(' · ')}</p></details>`;
+        }
+        return html;
+    },
+
+    _atualizarSeloDefinitiva(data, dia) {
+        const selo = document.getElementById('gantt-dia-veic-definitiva-selo');
+        if (!selo) return;
+        const def = data?.definitivas?.[dia];
+        selo.hidden = !def;
+        if (def) {
+            const quando = String(def.confirmado_em || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2 $4');
+            selo.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i>Confirmado pela definitiva v${Number(def.versao)} · ${escHtml(quando)}${def.usuario ? ' · ' + escHtml(def.usuario) : ''}`;
+        }
     },
 
     fecharGanttDiaVeiculos() {
@@ -6005,6 +6190,7 @@ const app = {
     },
 
     renderizarGanttDiaVeiculos(data, dia, modo = 'escala') {
+        this._atualizarSeloDefinitiva(modo === 'escala' ? data : null, dia);
         const celulas = this._dadosVeiculosNoDia(data, [dia]);
         const hoje = new Date();
         const posicaoAtual = dia === this._dataFrotaISO(hoje) ? (hoje.getHours() * 60 + hoje.getMinutes()) / 14.4 : null;

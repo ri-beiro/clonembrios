@@ -220,24 +220,7 @@ final class FrotaSemanal
                 [...$parametros, ...array_values($cursor)]);
             $semVeiculo = $this->contar($pendentesSql, $parametros);
         }
-        $propostas = $pendencias = $ocupacoes = [];
-        $agora = new DateTimeImmutable('now',new DateTimeZone(ExecucaoTemporal::FUSO));
-        $uso = $escalas ? $this->frota->utilizacaoSemana($inicio,$fim) : [];
-        foreach ($escalas as $escala) {
-            $viagem = ['id_escala'=>(int)$escala['id'], 'id_rota'=>$escala['id_rota'], 'data_escala'=>$escala['data_escala']];
-            $bloqueio = $this->bloqueio($escala, $agora);
-            if ($bloqueio === null) {
-                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora, $uso, $otimizar ? $escala : null);
-                if ($proposta) {
-                    if ($gravar !== null) $gravar($proposta);
-                    $propostas[] = $proposta;
-                    $ocupacoes[$proposta['id_veiculo']][] = $proposta;
-                    FrotaRepositorio::somarUso($uso,$proposta['id_veiculo'],OcupacaoVeiculo::dataHora($proposta['inicio_ocupacao']),OcupacaoVeiculo::dataHora($proposta['fim_ocupacao']),$inicio,$fim);
-                    continue;
-                }
-            }
-            $pendencias[] = $viagem + $bloqueio;
-        }
+        [$propostas, $pendencias] = $this->processarFila($escalas, $inicio, $fim, $otimizar, $gravar);
         $resultado = [
             'status'=>'sucesso', 'sigla_cd'=>$this->cd, 'inicio'=>$inicio, 'fim'=>$fim,
             'propostas'=>$propostas, 'pendencias'=>$pendencias, 'preservadas'=>$preservadas,
@@ -264,6 +247,60 @@ final class FrotaSemanal
         ];
         $resultado['compatibilidade_fisica'] = FrotaRepositorio::COMPATIBILIDADE_FISICA;
         return $resultado;
+    }
+
+    /** Mesma decisão do preenchimento semanal, para uma fila já ordenada de viagens sem veículo. */
+    private function processarFila(array $escalas, string $inicio, string $fim, bool $otimizar, ?callable $gravar): array
+    {
+        $propostas = $pendencias = $ocupacoes = [];
+        $agora = new DateTimeImmutable('now',new DateTimeZone(ExecucaoTemporal::FUSO));
+        $uso = $escalas ? $this->frota->utilizacaoSemana($inicio,$fim) : [];
+        foreach ($escalas as $escala) {
+            $viagem = ['id_escala'=>(int)$escala['id'], 'id_rota'=>$escala['id_rota'], 'data_escala'=>$escala['data_escala']];
+            $bloqueio = $this->bloqueio($escala, $agora);
+            if ($bloqueio === null) {
+                [$proposta, $bloqueio] = $this->propor($viagem, $ocupacoes, $agora, $uso, $otimizar ? $escala : null);
+                if ($proposta) {
+                    if ($gravar !== null) $gravar($proposta);
+                    $propostas[] = $proposta;
+                    $ocupacoes[$proposta['id_veiculo']][] = $proposta;
+                    FrotaRepositorio::somarUso($uso,$proposta['id_veiculo'],OcupacaoVeiculo::dataHora($proposta['inicio_ocupacao']),OcupacaoVeiculo::dataHora($proposta['fim_ocupacao']),$inicio,$fim);
+                    continue;
+                }
+            }
+            $pendencias[] = $viagem + $bloqueio;
+        }
+        return [$propostas, $pendencias];
+    }
+
+    /**
+     * Distribui veículos somente nas viagens informadas (ex.: as do dia da definitiva),
+     * na ordem cronológica, gravando cada escolha antes da próxima. Usa a transação e a
+     * trava de planejamento do chamador; não toca nas demais viagens da semana.
+     */
+    public function distribuirEscalas(array $ids): array
+    {
+        if (!$this->db->inTransaction()) throw new LogicException('A distribuição da definitiva exige transação ativa.');
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        if (!$ids) return ['propostas'=>[], 'pendencias'=>[]];
+        $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $marcas = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_ajudante,
+                e.atraso_minutos,e.confirmado_pdf,r.is_pernoite,r.situacao,
+                $hora AS hora,
+                COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao
+            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            WHERE r.sigla_cd=? AND e.id IN ($marcas) AND e.status_escala<>'Cancelada' AND e.id_veiculo IS NULL
+              AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
+            ORDER BY e.data_escala, COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400), e.id FOR UPDATE");
+        $stmt->execute([$this->cd, ...$ids]);
+        $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (!$escalas) return ['propostas'=>[], 'pendencias'=>[]];
+        $inicio = $escalas[0]['data_escala'];
+        $fim = max(array_column($escalas, 'data_escala'));
+        [$propostas, $pendencias] = $this->processarFila($escalas, $inicio, $fim, true,
+            fn (array $proposta) => $this->gravarProposta($proposta));
+        return ['propostas'=>$propostas, 'pendencias'=>$pendencias];
     }
 
     private function contar(string $escopo, array $parametros): int
