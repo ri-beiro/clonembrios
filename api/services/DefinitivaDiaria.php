@@ -289,6 +289,12 @@ final class DefinitivaDiaria
             $stmt->execute([$this->cd, ...$ids]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $cadastros[strtoupper((string)$r['id'])] = $r;
         }
+        // Trava: PDF de outro CD (nenhuma rota cadastrada aqui) nunca altera nada.
+        if (!$cadastros) {
+            $prefixos = array_values(array_unique(array_map(static fn($r) => preg_replace('/[^A-Z].*$/', '', $r), $ids)));
+            throw new InvalidArgumentException('Nenhuma das ' . count($ids) . ' rotas deste PDF (' . implode(', ', array_slice($prefixos, 0, 8))
+                . (count($prefixos) > 8 ? '…' : '') . ') está cadastrada no CD ' . $this->cd . '. Confira se a definitiva é deste CD. Nada foi alterado.');
+        }
         $metricas = $this->metricas($entrada['viagens']);
         // Referência: as mesmas contas feitas com as lojas do cadastro da rota. A viagem recebe
         // somente a DIFERENÇA entre definitiva e cadastro, preservando calibrações já gravadas.
@@ -419,7 +425,11 @@ final class DefinitivaDiaria
             $itens[] = $item;
         }
 
-        // Viagens do dia que não constam na definitiva.
+        // Viagens do dia que não constam na definitiva. Uma definitiva cobre entregas de vários dias
+        // e o dia pode ter viagens de outra definitiva: só cancela se o PDF cobre a maior parte do dia.
+        $proprias = array_filter($escalas, static fn($e) => !ClassificacaoRota::terceirizada($e));
+        $cobertas = count(array_filter($proprias, static fn($e) => isset($vistas[(int)$e['id']])));
+        $cancelamentoBloqueado = $cancelarAusentes && $proprias && $cobertas * 2 < count($proprias);
         foreach ($escalas as $e) {
             if (isset($vistas[(int)$e['id']]) || ClassificacaoRota::terceirizada($e)) continue;
             $item = ['rota'=>$e['id_rota'], 'id_escala'=>(int)$e['id'], 'situacao'=>'ausente', 'motivo'=>null, 'avisos'=>[],
@@ -428,6 +438,8 @@ final class DefinitivaDiaria
             $saida = OcupacaoVeiculo::dataHora($dia . ' ' . $e['hora']);
             if (!$cancelarAusentes) {
                 $item['motivo'] = 'Não consta na definitiva; mantida (cancelamento desmarcado).';
+            } elseif ($cancelamentoBloqueado) {
+                $item['motivo'] = 'Não consta na definitiva; mantida (o PDF cobre menos da metade das viagens do dia).';
             } elseif ($saida !== null && $saida <= $agora) {
                 $item['motivo'] = 'Não consta na definitiva, mas já foi iniciada; mantida.';
             } else {
@@ -467,7 +479,9 @@ final class DefinitivaDiaria
 
         $doDia = $contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['ausente'] + $contagens['cancelada'];
         $avisos = [];
-        if ($doDia > 0 && ($contagens['ausente'] + $contagens['cancelada']) > ($doDia / 2)) {
+        if ($cancelamentoBloqueado) {
+            $avisos[] = "O PDF cobre só {$cobertas} de " . count($proprias) . ' viagens do dia: nenhuma viagem foi cancelada. Cancele manualmente se for o caso.';
+        } elseif ($doDia > 0 && ($contagens['ausente'] + $contagens['cancelada']) > ($doDia / 2)) {
             $avisos[] = 'Mais da metade das viagens do dia não consta no PDF. Confira se a definitiva é deste dia antes de confirmar.';
         }
         if ($contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['nova'] === 0) {

@@ -1637,3 +1637,5 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 .definitiva-selo { margin: -4px 0 8px; font-size: 12px; font-weight: 700; color: #16a34a; }
 .definitiva-selo i { margin-right: 4px; }
 .mb-week-definitiva { display: block; font-size: 10px; font-weight: 700; color: #16a34a; margin-top: 2px; }
+
+#definitiva-confirmar:disabled { opacity: .4; cursor: not-allowed; filter: grayscale(.6); }

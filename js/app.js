@@ -6021,7 +6021,7 @@ const app = {
         }
         this._definitiva = {dia, arquivo: {nome: arquivo.name, hash: lido.hash}, lido, previa: null};
         setStatus(`${lido.viagens.length} rota(s) lidas em ${lido.paginas} página(s). Calculando a prévia…`);
-        document.getElementById('definitiva-cancelar').checked = true;
+        document.getElementById('definitiva-cancelar').checked = false;
         this._abrirDefinitiva();
         await this._previaDefinitiva();
         return {status: 'previa'};
@@ -6078,6 +6078,8 @@ const app = {
             if (status) status.textContent = previa.msg;
         } catch (error) {
             corpo.innerHTML = `<p class="definitiva-alerta is-bad">${escHtml(error.message)}</p>`;
+            const status = document.getElementById('gantt-dia-veic-definitiva-status');
+            if (status) status.textContent = 'Definitiva não aplicada: ' + error.message;
         }
     },
 

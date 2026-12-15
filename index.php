@@ -1639,7 +1639,7 @@ window.fetch = function(resource, config = {}) {
         </div>
         <div id="definitiva-corpo" class="definitiva-corpo" role="status" aria-live="polite"></div>
         <div class="definitiva-rodape">
-            <label class="definitiva-opcao"><input type="checkbox" id="definitiva-cancelar" checked onchange="app.definitivaOpcaoAlterada()"> Cancelar as viagens do dia que não constam no PDF</label>
+            <label class="definitiva-opcao"><input type="checkbox" id="definitiva-cancelar" onchange="app.definitivaOpcaoAlterada()"> Cancelar as viagens do dia que não constam no PDF</label>
             <div class="definitiva-acoes">
                 <button type="button" class="btn btn-secondary" onclick="app.fecharDefinitiva()">Fechar</button>
                 <button type="button" class="btn btn-primary" id="definitiva-confirmar" onclick="app.confirmarDefinitiva()" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar e distribuir</button>
