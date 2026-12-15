@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../services/EscalaEngine.php';
 require_once __DIR__ . '/../services/FrotaRepositorio.php';
+require_once __DIR__ . '/../services/AjusteOperacional.php';
 
 class VeiculoAlocacaoController
 {
@@ -75,6 +76,12 @@ class VeiculoAlocacaoController
                     return;
                 case 'salvarParada':
                     $this->salvarParada($data);
+                    return;
+                case 'trocar_placa':
+                    $this->trocarPlaca($data);
+                    return;
+                case 'ajuste_tempo':
+                    $this->ajustarTempo($data);
                     return;
                 default:
                     $this->responder(404, ['status'=>'erro', 'msg'=>'Ação de frota não encontrada.']);
@@ -184,6 +191,11 @@ class VeiculoAlocacaoController
         $ids = array_column($veiculos, 'id');
         $escalas = $this->frota->ocupacoes($ids, $inicioSql, $fimSql, $historico);
         $paradas = $this->frota->paradas($ids, $inicioSql, $fimSql);
+        $ajustes = AjusteOperacional::porEscalas($this->db, array_column($escalas, 'id'));
+        foreach ($escalas as &$escala) {
+            if (isset($ajustes[(int)$escala['id']])) $escala['ajuste_operacional'] = $ajustes[(int)$escala['id']];
+        }
+        unset($escala);
         $resposta = $paginacao + ['inicio'=>$inicio->format('Y-m-d'), 'fim'=>$fim->format('Y-m-d'),
             'veiculos'=>$veiculos, 'escalas'=>$escalas, 'paradas'=>$paradas];
         if ($historico) {
@@ -340,6 +352,274 @@ class VeiculoAlocacaoController
         $pendentes = count($resultado) - $realocadas;
         $this->responder(200, ['status' => 'sucesso', 'id' => $id, 'realocacao' => $resultado,
             'msg' => "Parada registrada. {$realocadas} viagem(ns) realocada(s)" . ($pendentes ? ", {$pendentes} sem veículo disponível (ficaram pendentes)." : '.')]);
+    }
+
+    /** Viagem com programação, veículo atual e ajuste vigente, travada para a operação. */
+    private function viagemTravada(int $idEscala): array
+    {
+        $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.id_veiculo, e.id_motorista,
+                e.atraso_minutos, e.hora_saida_manual, e.duracao_manual, e.hora_saida_snapshot, e.duracao_snapshot_hs,
+                r.horario_saida, r.duracao_estimada_hs, v.placa, m.nome AS motorista_nome,
+                t.tempo_carregamento_minutos, t.tempo_setup_minutos
+            FROM escalas_mbescala e
+            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+            LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
+            LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
+            WHERE e.id=? FOR UPDATE");
+        $stmt->execute([$this->sigla_cd, $idEscala]);
+        $viagem = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$viagem) throw new OutOfBoundsException('Viagem não encontrada neste CD.');
+        if ($viagem['status_escala'] === 'Cancelada') throw new DomainException('Viagem cancelada não pode ser alterada.');
+        return $viagem;
+    }
+
+    private static function hm(DateTimeImmutable $d): string
+    {
+        return $d->format('d/m H:i');
+    }
+
+    private static function rotuloViagem(array $v): string
+    {
+        $data = DateTimeImmutable::createFromFormat('!Y-m-d', (string)$v['data_escala']);
+        return 'Rota ' . $v['id_rota'] . ($data ? ' (' . $data->format('d/m') . ')' : '');
+    }
+
+    /**
+     * Troca manual de placa (Gantt). Se a nova placa já estiver reservada em
+     * viagens que se sobrepõem, a primeira chamada devolve 409 com a lista;
+     * com confirmar=true a viagem escolhida é priorizada: a nova placa sai das
+     * conflitantes e a placa liberada é tentada nelas, em ordem cronológica.
+     * Nada é gravado se alguma etapa falhar.
+     */
+    private function trocarPlaca(array $data): void
+    {
+        $idEscala = FrotaRepositorio::inteiro($data['id_escala'] ?? null, 'Escala inválida.');
+        $idNova = FrotaRepositorio::inteiro($data['id_veiculo'] ?? null, 'Veículo inválido.');
+        $confirmar = ($data['confirmar'] ?? false) === true;
+        $this->db->beginTransaction();
+        $this->travarVeiculo($idNova);
+        $viagem = $this->viagemTravada($idEscala);
+        $idLiberada = $viagem['id_veiculo'] ? (int)$viagem['id_veiculo'] : null;
+        if ($idLiberada === $idNova) {
+            $this->db->rollBack();
+            $this->responder(200, ['status'=>'sucesso', 'msg'=>'A viagem já está com esta placa.', 'realocacao'=>[]]);
+            return;
+        }
+        $stmt = $this->db->prepare('SELECT v.placa, v.status, t.tempo_carregamento_minutos, t.tempo_setup_minutos
+            FROM veiculos_mbescala v JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
+            WHERE v.id=? AND v.sigla_cd=?');
+        $stmt->execute([$idNova, $this->sigla_cd]);
+        $nova = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$nova) throw new OutOfBoundsException('Veículo não encontrado neste CD.');
+        $viagem['ajuste_total_min'] = AjusteOperacional::total(AjusteOperacional::ler($this->db, $idEscala));
+        $janela = ProgramacaoViagem::janelaVeiculo($viagem, (int)$nova['tempo_carregamento_minutos'], (int)$nova['tempo_setup_minutos'])['operacional'];
+        $conflitos = array_values(array_filter(
+            $this->frota->impactos($idNova, $janela['inicio']->format('Y-m-d H:i:s'), $janela['fim']->format('Y-m-d H:i:s')),
+            fn ($c) => (int)$c['id'] !== $idEscala));
+
+        if (!$conflitos) {
+            $r = $this->engine->alocarVeiculoSeparado($idEscala, $idNova, $viagem['data_escala']);
+            if (($r['status'] ?? null) !== 'sucesso') {
+                $this->db->rollBack();
+                $this->responder(422, $r);
+                return;
+            }
+            $this->db->commit();
+            $this->responder(200, ['status'=>'sucesso', 'realocacao'=>[],
+                'msg'=>'Substituição realizada. Placa ' . $nova['placa'] . ' na ' . self::rotuloViagem($viagem) . '.']);
+            return;
+        }
+        if (!$confirmar) {
+            $this->db->rollBack();
+            $this->responder(409, ['status'=>'erro', 'codigo'=>'TROCA_COM_CONFLITO', 'conflitos'=>$conflitos,
+                'placa_nova'=>$nova['placa'], 'placa_liberada'=>$viagem['placa'],
+                'msg'=>'A placa ' . $nova['placa'] . ' já está reservada em ' . count($conflitos) . ' viagem(ns) neste horário.']);
+            return;
+        }
+        $agora = date('Y-m-d H:i:s');
+        foreach ($conflitos as $c) {
+            if ($c['inicio'] <= $agora) {
+                throw new DomainException('A placa ' . $nova['placa'] . ' está em uso na ' . self::rotuloViagem($c)
+                    . ' (ocupação já iniciada). Não é possível retirá-la dessa viagem.');
+            }
+        }
+        $motivo = 'Troca manual: placa ' . $nova['placa'] . ' priorizada na ' . self::rotuloViagem($viagem) . '.';
+        foreach ($conflitos as $c) {
+            $r = $this->engine->desalocarVeiculoSeparado((int)$c['id'], $motivo);
+            if (($r['status'] ?? null) !== 'sucesso') {
+                $this->db->rollBack();
+                $this->responder(409, ['status'=>'erro', 'msg'=>'Não foi possível liberar a ' . self::rotuloViagem($c) . ' (' . ($r['msg'] ?? 'falha') . '). Nada foi gravado.']);
+                return;
+            }
+        }
+        $r = $this->engine->alocarVeiculoSeparado($idEscala, $idNova, $viagem['data_escala']);
+        if (($r['status'] ?? null) !== 'sucesso') {
+            $this->db->rollBack();
+            $this->responder(422, ['status'=>'erro', 'codigo'=>$r['codigo'] ?? null,
+                'msg'=>'A placa ' . $nova['placa'] . ' não pode atender a ' . self::rotuloViagem($viagem) . ': ' . ($r['msg'] ?? 'falha') . ' Nada foi gravado.']);
+            return;
+        }
+        $resultado = [];
+        foreach ($conflitos as $c) {
+            $item = ['id'=>(int)$c['id'], 'id_rota'=>$c['id_rota'], 'data_escala'=>$c['data_escala'], 'situacao'=>'pendente'];
+            if ($idLiberada !== null) {
+                $t = $this->engine->alocarVeiculoSeparado((int)$c['id'], $idLiberada, $c['data_escala']);
+                if (($t['status'] ?? null) === 'sucesso') $item = ['situacao'=>'realocada', 'placa'=>$viagem['placa'], 'id_veiculo'=>$idLiberada] + $item;
+            }
+            $resultado[] = $item;
+        }
+        $this->frota->auditar($idNova, 'troca_priorizada', ['id_escala'=>$idEscala, 'id_veiculo'=>$idLiberada],
+            ['id_escala'=>$idEscala, 'id_veiculo'=>$idNova, 'impactos'=>$resultado], $motivo);
+        $this->db->commit();
+        $realocadas = array_values(array_filter($resultado, fn ($x) => $x['situacao'] === 'realocada'));
+        $pendentes = array_values(array_filter($resultado, fn ($x) => $x['situacao'] === 'pendente'));
+        $msg = 'Substituição realizada.';
+        if ($realocadas) $msg .= ' A placa liberada foi realocada na ' . implode(', ', array_map([self::class, 'rotuloViagem'], $realocadas)) . '.';
+        if ($pendentes) {
+            $msg .= ' Não foi possível realocar um veículo na ' . implode(', ', array_map([self::class, 'rotuloViagem'], $pendentes))
+                . '. ' . (count($pendentes) > 1 ? 'As viagens permanecem pendentes.' : 'A viagem permanece pendente.');
+        }
+        $this->responder(200, ['status'=>'sucesso', 'realocacao'=>$resultado, 'msg'=>$msg]);
+    }
+
+    /**
+     * Ajuste operacional de tempo. confirmar=false devolve somente a prévia.
+     * Com confirmar=true grava o ajuste (substitui o anterior), retira a placa
+     * das próximas viagens que passaram a conflitar e sinaliza o motorista.
+     */
+    private function ajustarTempo(array $data): void
+    {
+        $idEscala = FrotaRepositorio::inteiro($data['id_escala'] ?? null, 'Escala inválida.');
+        $novo = AjusteOperacional::normalizar($data);
+        $confirmar = ($data['confirmar'] ?? false) === true;
+        $motivo = $this->motivo($data['motivo'] ?? null);
+        if ($confirmar) AjusteOperacional::garantirTabelas($this->db);
+        $this->db->beginTransaction();
+        $viagem = $this->viagemTravada($idEscala);
+        $idVeiculo = $viagem['id_veiculo'] ? (int)$viagem['id_veiculo'] : null;
+        if ($idVeiculo !== null) $this->travarVeiculo($idVeiculo);
+        $anterior = AjusteOperacional::ler($this->db, $idEscala, true);
+        $hora = ProgramacaoViagem::hora($viagem);
+        $duracao = ProgramacaoViagem::duracao($viagem);
+        if ($hora === null || $duracao === null) throw new DomainException('A viagem precisa de partida e duração registradas.');
+        $carga = (int)($viagem['tempo_carregamento_minutos'] ?? 0);
+        $setup = (int)($viagem['tempo_setup_minutos'] ?? 0);
+        $atraso = max(0, (int)$viagem['atraso_minutos']);
+        $saida = OcupacaoVeiculo::dataHora($viagem['data_escala'] . ' ' . $hora);
+        $durSeg = (int)round($duracao * 3600);
+        $calc = function (array $a) use ($saida, $durSeg, $carga, $setup, $atraso): array {
+            $s = $saida->modify('+' . ($a['carregamento_min'] + $a['saida_min']) . ' minutes');
+            $ret = $s->modify('+' . ($durSeg + ($a['viagem_min'] + $atraso) * 60) . ' seconds');
+            return ['inicio'=>$saida->modify('-' . $carga . ' minutes'), 'saida'=>$s, 'retorno'=>$ret,
+                'liberacao'=>$ret->modify('+' . ($setup + $a['setup_min']) . ' minutes')];
+        };
+        $original = $calc(AjusteOperacional::vazio());
+        $atual = $calc($anterior);
+        $depois = $calc($novo);
+
+        $impactos = [];
+        $paradas = [];
+        if ($idVeiculo !== null) {
+            $impactos = array_values(array_filter(
+                $this->frota->impactos($idVeiculo, $depois['inicio']->format('Y-m-d H:i:s'), $depois['liberacao']->format('Y-m-d H:i:s')),
+                // Só as viagens seguintes: o ajuste nunca antecipa o início da ocupação.
+                fn ($c) => (int)$c['id'] !== $idEscala && $c['inicio'] >= $depois['inicio']->format('Y-m-d H:i:s')));
+            $stmt = $this->db->prepare('SELECT id, tipo_parada, data_inicio, data_fim FROM veiculos_paradas_mbescala
+                WHERE id_veiculo=? AND data_inicio<? AND data_fim>? ORDER BY data_inicio');
+            $stmt->execute([$idVeiculo, $depois['liberacao']->format('Y-m-d H:i:s'), $depois['inicio']->format('Y-m-d H:i:s')]);
+            $paradas = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $alertasMotorista = $this->alertasMotorista($viagem, $depois['retorno']);
+        $previa = [
+            'viagem'=>['id'=>$idEscala, 'id_rota'=>$viagem['id_rota'], 'data_escala'=>$viagem['data_escala'], 'placa'=>$viagem['placa']],
+            'saida_original'=>self::hm($original['saida']), 'saida_nova'=>self::hm($depois['saida']),
+            'retorno_original'=>self::hm($original['retorno']), 'retorno_novo'=>self::hm($depois['retorno']),
+            'liberacao_original'=>self::hm($original['liberacao']), 'liberacao_nova'=>self::hm($depois['liberacao']),
+            'adicional_min'=>AjusteOperacional::total($novo), 'ajuste_anterior'=>$anterior, 'ajuste_novo'=>$novo,
+            'impactos'=>array_map(fn ($c) => ['id'=>(int)$c['id'], 'id_rota'=>$c['id_rota'], 'data_escala'=>$c['data_escala'],
+                'inicio'=>substr((string)$c['inicio'], 0, 19), 'fim'=>substr((string)$c['fim'], 0, 19)], $impactos),
+            'paradas'=>$paradas, 'alertas_motorista'=>$alertasMotorista,
+            'aumenta_ocupacao'=>$depois['liberacao'] > $atual['liberacao'],
+        ];
+        if ($paradas) {
+            $this->db->rollBack();
+            $this->responder(409, ['status'=>'erro', 'codigo'=>'AJUSTE_CONFLITA_PARADA', 'previa'=>$previa,
+                'msg'=>'O novo horário invade uma parada do veículo (' . ($paradas[0]['tipo_parada'] === 'Emergencia' ? 'emergência' : 'manutenção') . ' a partir de '
+                    . self::hm(OcupacaoVeiculo::dataHora($paradas[0]['data_inicio'])) . '). Ajuste não aplicado.']);
+            return;
+        }
+        if (!$confirmar) {
+            $this->db->rollBack();
+            $this->responder(200, ['status'=>'previa', 'previa'=>$previa]);
+            return;
+        }
+        $agora = date('Y-m-d H:i:s');
+        foreach ($impactos as $c) {
+            if ($c['inicio'] <= $agora) {
+                throw new DomainException('O ajuste invade a ' . self::rotuloViagem($c) . ', que já está em andamento com esta placa. Ajuste não aplicado.');
+            }
+        }
+        $removidas = [];
+        foreach ($impactos as $c) {
+            $texto = 'O ajuste de tempo da ' . self::rotuloViagem($viagem) . ' gerou conflito; viagem retornou para as pendências de frota.';
+            $r = $this->engine->desalocarVeiculoSeparado((int)$c['id'], $texto);
+            if (($r['status'] ?? null) !== 'sucesso') {
+                $this->db->rollBack();
+                $this->responder(409, ['status'=>'erro', 'msg'=>'Não foi possível retirar a placa da ' . self::rotuloViagem($c) . ' (' . ($r['msg'] ?? 'falha') . '). Nada foi gravado.']);
+                return;
+            }
+            $removidas[] = ['id'=>(int)$c['id'], 'id_rota'=>$c['id_rota'], 'data_escala'=>$c['data_escala']];
+        }
+        AjusteOperacional::gravar($this->db, $idEscala, $this->sigla_cd, $anterior, $novo,
+            ['removidas'=>$removidas, 'alertas_motorista'=>$alertasMotorista,
+             'saida'=>[$previa['saida_original'], $previa['saida_nova']], 'retorno'=>[$previa['retorno_original'], $previa['retorno_novo']],
+             'liberacao'=>[$previa['liberacao_original'], $previa['liberacao_nova']]], $motivo);
+        $descricao = sprintf('Ajuste operacional: carregamento +%d, saída +%d, viagem +%d, setup +%d min (antes +%d/+%d/+%d/+%d).',
+            $novo['carregamento_min'], $novo['saida_min'], $novo['viagem_min'], $novo['setup_min'],
+            $anterior['carregamento_min'], $anterior['saida_min'], $anterior['viagem_min'], $anterior['setup_min'])
+            . ($removidas ? ' Placa retirada de: ' . implode(', ', array_map([self::class, 'rotuloViagem'], $removidas)) . '.' : '')
+            . ($motivo ? ' ' . $motivo : '');
+        $this->engine->registrarAuditoria($idEscala, $_SESSION['user_id'] ?? null, $_SESSION['username'] ?? 'sistema',
+            'alterou_duracao', [], [], $descricao);
+        $this->db->commit();
+        $msg = AjusteOperacional::total($novo) === 0 ? 'Ajuste removido; a viagem voltou ao horário planejado.' : 'Ajuste de tempo aplicado.';
+        foreach ($removidas as $x) {
+            $msg .= ' O ajuste de tempo gerou um conflito com a ' . self::rotuloViagem($x) . '. A viagem foi removida da placa e retornou para as pendências de frota.';
+        }
+        if ($alertasMotorista) $msg .= ' Atenção ao motorista: ' . implode(' ', $alertasMotorista);
+        $this->responder(200, ['status'=>'sucesso', 'previa'=>$previa, 'removidas'=>$removidas, 'msg'=>$msg]);
+    }
+
+    /** Sinaliza (sem alterar) a próxima viagem do motorista que ficou sobreposta ou com descanso curto. */
+    private function alertasMotorista(array $viagem, DateTimeImmutable $retorno): array
+    {
+        if (empty($viagem['id_motorista'])) return [];
+        $saidaSql = OcupacaoVeiculo::saidaSql();
+        $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, $saidaSql AS saida
+            FROM escalas_mbescala e
+            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            WHERE e.id_motorista=? AND e.id<>? AND COALESCE(e.status_escala,'Prevista')<>'Cancelada'
+              AND $saidaSql >= ? AND $saidaSql < ?
+            ORDER BY saida LIMIT 1");
+        $base = OcupacaoVeiculo::dataHora($viagem['data_escala'] . ' ' . ProgramacaoViagem::hora($viagem));
+        $stmt->execute([(int)$viagem['id_motorista'], (int)$viagem['id'], $base->format('Y-m-d H:i:s'),
+            $retorno->modify('+12 hours')->format('Y-m-d H:i:s')]);
+        $prox = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$prox) return [];
+        $saidaProx = OcupacaoVeiculo::dataHora(substr((string)$prox['saida'], 0, 19));
+        if ($saidaProx === null) return [];
+        $nome = $viagem['motorista_nome'] ?: 'motorista';
+        if ($saidaProx < $retorno) {
+            return [$nome . ' tem a ' . self::rotuloViagem($prox) . ' às ' . self::hm($saidaProx) . ', antes do novo retorno ('
+                . self::hm($retorno) . '). Revise em Auditoria da Jornada.'];
+        }
+        $descanso = $saidaProx->getTimestamp() - $retorno->getTimestamp();
+        if ($prox['data_escala'] !== $viagem['data_escala'] && $descanso < 11 * 3600 + 60) {
+            return [sprintf('%s fica com %dh%02d de descanso até a %s, abaixo de 11h01. Revise em Auditoria da Jornada.',
+                $nome, intdiv($descanso, 3600), intdiv($descanso % 3600, 60), self::rotuloViagem($prox))];
+        }
+        return [];
     }
 
     public function processDelete($action): void

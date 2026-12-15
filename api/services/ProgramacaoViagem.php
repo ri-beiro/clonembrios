@@ -90,7 +90,8 @@ final class ProgramacaoViagem
             'partida_prevista'=>OcupacaoVeiculo::dataHora($dia . ' ' . $hora),
             'duracao_prevista_hs'=>$duracao,
             'planejada'=>OcupacaoVeiculo::intervalo($dia,$hora,$duracao,0,$carregamento,$setup),
-            'operacional'=>OcupacaoVeiculo::intervalo($dia,$hora,$duracao,(int)($viagem['atraso_minutos'] ?? 0),$carregamento,$setup),
+            'operacional'=>OcupacaoVeiculo::intervalo($dia,$hora,$duracao,
+                (int)($viagem['atraso_minutos'] ?? 0) + (int)($viagem['ajuste_total_min'] ?? 0),$carregamento,$setup),
         ];
     }
 

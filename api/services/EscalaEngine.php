@@ -2717,7 +2717,7 @@ class EscalaEngine {
         $horaSaida = $rota['hora_saida_manual'] ?? $rota['horario_saida'] ?? '06:00:00';
         try {
             $janela = OcupacaoVeiculo::intervalo($dataStr, $horaSaida, (float)$duracao_rota,
-                (int)($rota['atraso_minutos'] ?? 0), (int)$veiculo['tempo_carregamento_minutos'],
+                (int)($rota['atraso_minutos'] ?? 0) + (int)($rota['ajuste_total_min'] ?? 0), (int)$veiculo['tempo_carregamento_minutos'],
                 (int)$veiculo['tempo_setup_minutos']);
         } catch (InvalidArgumentException) {
             return false;
@@ -2802,7 +2802,8 @@ class EscalaEngine {
             "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, e.data_escala, e.atraso_minutos,
                     r.grupo_exigido, r.is_restrito, r.is_pernoite, r.situacao, e.confirmado_pdf,
                     e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
-                    r.horario_saida,r.duracao_estimada_hs
+                    r.horario_saida,r.duracao_estimada_hs,
+                    " . AjusteOperacional::totalSql($this->conn instanceof PDO ? $this->conn : null) . " AS ajuste_total_min
              FROM escalas_mbescala e
              LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                AND r.sigla_cd = ?
@@ -2837,7 +2838,7 @@ class EscalaEngine {
         $rotaEfetiva = ['id' => $esc['id_rota'], 'horario_saida' => ProgramacaoViagem::hora($esc),
             'duracao_estimada_hs' => ProgramacaoViagem::duracao($esc), 'atraso_minutos' => $esc['atraso_minutos'],
             'grupo_exigido' => $esc['grupo_exigido'], 'is_restrito' => $esc['is_restrito'],
-            'is_pernoite' => $esc['is_pernoite']];
+            'is_pernoite' => $esc['is_pernoite'], 'ajuste_total_min' => (int)($esc['ajuste_total_min'] ?? 0)];
         // A reserva de placa não é autorização de trabalho. Não consultar jornada,
         // motorista, ajudante ou repouso neste caminho exclusivo de frota.
         if (!isset($veiculo['tempo_carregamento_minutos'],$veiculo['tempo_setup_minutos'])

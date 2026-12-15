@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/ExecucaoTemporal.php';
+require_once __DIR__ . '/AjusteOperacional.php';
 
 /** Janela física local [início, fim), usada pela escala, manutenção e projeção da Frota. */
 final class OcupacaoVeiculo
@@ -58,8 +59,14 @@ final class OcupacaoVeiculo
     {
         $saida = self::saidaSql();
         $duracao = self::duracaoSql();
-        $base = "DATE_ADD($saida, INTERVAL ROUND(GREATEST($duracao, 0) * 3600) SECOND)";
+        $base = $baseOriginal = "DATE_ADD($saida, INTERVAL ROUND(GREATEST($duracao, 0) * 3600) SECOND)";
         $precaucaoLegada = "CAST(DATE_ADD($base, INTERVAL GREATEST(COALESCE(e.atraso_minutos, 0), 0) MINUTE) AS DATETIME)";
+        // Ajustes operacionais (carregamento, saída e viagem) deslocam o retorno.
+        $ajuste = AjusteOperacional::retornoSql($db);
+        if ($ajuste !== '0') {
+            $base = "DATE_ADD($base, INTERVAL $ajuste MINUTE)";
+            $precaucaoLegada = "CAST(DATE_ADD($base, INTERVAL GREATEST(COALESCE(e.atraso_minutos, 0), 0) MINUTE) AS DATETIME)";
+        }
         if ($db === null || !ExecucaoTemporal::disponivel($db)) return $precaucaoLegada;
 
         // Apenas projeção operacional, nunca prova de execução ou de repouso.
@@ -67,7 +74,7 @@ final class OcupacaoVeiculo
             FROM execucao_temporal_eventos_mbescala et
             WHERE et.sigla_cd=r.sigla_cd AND et.id_escala=e.id
               AND JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.aplicado'))='true'
-              AND CAST(JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.programacao.fim')) AS DATETIME)=$base
+              AND CAST(JSON_UNQUOTE(JSON_EXTRACT(et.dados,'$.programacao.fim')) AS DATETIME)=$baseOriginal
             ORDER BY et.id DESC LIMIT 1)";
         return "CAST(GREATEST($base, COALESCE($projecao,$precaucaoLegada)) AS DATETIME)";
     }
@@ -75,6 +82,8 @@ final class OcupacaoVeiculo
     public static function fimSql(?PDO $db = null): string
     {
         $fim = self::fimOperacionalSql($db);
-        return "DATE_ADD(($fim), INTERVAL GREATEST(COALESCE(t.tempo_setup_minutos, 0), 0) MINUTE)";
+        $ajuste = AjusteOperacional::setupSql($db);
+        $setup = "GREATEST(COALESCE(t.tempo_setup_minutos, 0), 0)" . ($ajuste === '0' ? '' : " + $ajuste");
+        return "DATE_ADD(($fim), INTERVAL $setup MINUTE)";
     }
 }

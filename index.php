@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=98.22.2">
+    <link rel="stylesheet" href="css/style.css?v=98.23.0">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -827,7 +827,8 @@ window.fetch = function(resource, config = {}) {
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; padding: 0 40px;">
                 <div>
                     <h1 style="font-size:24px; font-weight:800"><i class="fa-solid fa-truck-ramp-box text-brand"></i> Escala da Frota</h1>
-                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.22 · <span id="frota-gantt-versao">Aguardando interface</span></p>
+                    <p class="subtitle" style="color:var(--text-muted);font-size:13px;margin-top:4px">Matriz semanal dos veículos · V98.23 · <span id="frota-gantt-versao">Aguardando interface</span></p>
+                    <p class="frota-legenda-giros" aria-label="Legenda da Escala da Frota"><span class="gd-dot giro-1"></span>1º giro <span class="gd-dot giro-2"></span>2º <span class="gd-dot giro-3"></span>3º <span class="gd-dot giro-4"></span>4º · <span class="gd-dot" style="background:#23966c"></span>carregamento · <span class="gd-dot" style="background:#c3913b"></span>setup · <i class="fa-solid fa-stopwatch" style="color:#f59e0b"></i> ajuste de tempo</p>
                 </div>
                 <?php if (getPerfil() === 'admin'): ?>
                 <div class="actions">
@@ -1121,6 +1122,26 @@ window.fetch = function(resource, config = {}) {
                 <i class="fa-solid fa-truck-slash"></i> Remover Veículo (Desalocar)
             </button>
         </form>
+        <div id="troca-veic-conflito" class="conflict-info" role="alert" style="display:none; margin-top:16px"></div>
+
+        <section id="ajuste-tempo-secao" class="ajuste-tempo-secao" aria-labelledby="ajuste-tempo-titulo">
+            <h4 id="ajuste-tempo-titulo"><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Ajuste operacional de tempo</h4>
+            <p class="ajuste-tempo-ajuda">Vale só para esta viagem; não altera cadastros nem tempos padrão. Cada atraso entra uma vez: se a saída atrasou por causa do carregamento, informe só o carregamento.</p>
+            <div class="ajuste-tempo-grid">
+                <label>Carregamento adicional<select id="ajuste-carregamento_min" class="input-modern" onchange="app.ajusteTempoAlterado()"><option value="0">Sem alteração</option><option value="10">+10 minutos</option><option value="20">+20 minutos</option><option value="30">+30 minutos</option><option value="40">+40 minutos</option><option value="50">+50 minutos</option><option value="60">+60 minutos</option></select></label>
+                <label>Atraso na saída<select id="ajuste-saida_min" class="input-modern" onchange="app.ajusteTempoAlterado()"><option value="0">Sem alteração</option><option value="10">+10 minutos</option><option value="20">+20 minutos</option><option value="30">+30 minutos</option><option value="40">+40 minutos</option><option value="50">+50 minutos</option><option value="60">+60 minutos</option></select></label>
+                <label>Tempo adicional de viagem<select id="ajuste-viagem_min" class="input-modern" onchange="app.ajusteTempoAlterado()"><option value="0">Sem alteração</option><option value="10">+10 minutos</option><option value="20">+20 minutos</option><option value="30">+30 minutos</option><option value="40">+40 minutos</option><option value="50">+50 minutos</option><option value="60">+60 minutos</option></select></label>
+                <label>Setup adicional<select id="ajuste-setup_min" class="input-modern" onchange="app.ajusteTempoAlterado()"><option value="0">Sem alteração</option><option value="10">+10 minutos</option><option value="20">+20 minutos</option><option value="30">+30 minutos</option><option value="40">+40 minutos</option><option value="50">+50 minutos</option><option value="60">+60 minutos</option></select></label>
+            </div>
+            <label class="ajuste-tempo-motivo">Observação (opcional)<input type="text" id="ajuste-motivo" class="input-modern" maxlength="300" placeholder="Ex.: fila na doca 3"></label>
+            <button type="button" class="btn btn-secondary" id="ajuste-previa-btn" style="width:100%; margin-top:10px" onclick="app.previaAjusteTempo()">
+                <i class="fa-solid fa-eye" aria-hidden="true"></i> Ver prévia
+            </button>
+            <div id="ajuste-previa" class="ajuste-previa" role="status" aria-live="polite"></div>
+            <button type="button" class="btn btn-primary" id="ajuste-aplicar-btn" style="width:100%; margin-top:10px; display:none" onclick="app.aplicarAjusteTempo()">
+                <i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar ajuste
+            </button>
+        </section>
     </div>
 </div>
 
@@ -1577,6 +1598,8 @@ window.fetch = function(resource, config = {}) {
                     <span class="gd-leg"><span class="gd-dot" style="background:repeating-linear-gradient(-45deg,#f59e0b,#f59e0b 3px,transparent 3px,transparent 7px)"></span> Setup/Limpeza</span>
                     <span class="gd-leg"><span class="gd-dot" style="background:rgba(99,102,241,0.4);border:1px dashed #818cf8"></span> Sem Veículo</span>
                     <span class="gd-leg"><span class="gd-dot" style="background:#ef4444"></span> Agora</span>
+                    <span class="gd-leg"><span class="gd-dot giro-1"></span><span class="gd-dot giro-2"></span><span class="gd-dot giro-3"></span><span class="gd-dot giro-4"></span> 1º, 2º, 3º, 4º giro</span>
+                    <span class="gd-leg"><i class="fa-solid fa-stopwatch" style="color:#f59e0b"></i> Com ajuste de tempo</span>
                 </div>
                 <div style="display:flex; gap:8px; align-items:center; margin-top:8px">
                     <button class="btn btn-secondary btn-sm" onclick="app.mudarPaginaDiarioVeic(-1)"><i class="fa-solid fa-chevron-left"></i></button>
@@ -2353,7 +2376,7 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/app.js?v=98.22.3"></script>
+<script src="js/app.js?v=98.23.0"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>

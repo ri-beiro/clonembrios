@@ -592,12 +592,15 @@ const app = {
         const dia = Date.parse(`${dt}T00:00:00Z`);
         const duracao = this._duracaoOperacional(escala);
         if (!Number.isFinite(inicio) || !Number.isFinite(dia) || !Number.isFinite(duracao) || duracao < 0) return null;
-        const inicioMin = (inicio - dia) / 60000;
+        // Ajuste operacional: carregamento/atraso deslocam a saída; viagem e setup alongam os blocos.
+        const ajuste = escala.ajuste_operacional || null;
+        const minAjuste = campo => Math.max(0, Number(ajuste?.[campo]) || 0);
+        const inicioMin = (inicio - dia) / 60000 + minAjuste('carregamento_min') + minAjuste('saida_min');
         const fimProjetado = parseCivil(escala.execucao?.fim_operacional_local);
-        const fimEstimadoMin = Number.isFinite(fimProjetado) ? (fimProjetado - dia) / 60000 : inicioMin + duracao * 60;
+        const fimEstimadoMin = Number.isFinite(fimProjetado) ? (fimProjetado - dia) / 60000 : inicioMin + duracao * 60 + minAjuste('viagem_min');
         const comVeiculo = Boolean(escala.id_veiculo_db);
-        const carregamento = comVeiculo ? Math.max(0, Number(escala.veiculo_carregamento) || 0) : 0;
-        const setup = comVeiculo ? Math.max(0, Number(escala.veiculo_setup) || 0) : 0;
+        const carregamento = comVeiculo ? Math.max(0, Number(escala.veiculo_carregamento) || 0) + minAjuste('carregamento_min') + minAjuste('saida_min') : 0;
+        const setup = comVeiculo ? Math.max(0, Number(escala.veiculo_setup) || 0) + minAjuste('setup_min') : 0;
         const inicioReal = (parseCivil(escala.ocupacao_inicio) - dia) / 60000;
         const fimReal = (parseCivil(escala.ocupacao_fim) - dia) / 60000;
         const fimMin = Number.isFinite(fimReal) ? fimReal - setup : fimEstimadoMin;
@@ -605,7 +608,7 @@ const app = {
             const inicioMin = Math.max(0, de), fimMin = Math.min(1440, ate);
             return fimMin > inicioMin ? {inicioMin, fimMin, left: inicioMin / 14.4, width: (fimMin - inicioMin) / 14.4} : null;
         };
-        return {origem, inicioMin, fimMin, duracao,
+        return {origem, inicioMin, fimMin, duracao, ajustado: Boolean(ajuste),
             rota: recortar(inicioMin, fimMin),
             carregamento: recortar(Number.isFinite(inicioReal) ? inicioReal : inicioMin - carregamento, inicioMin),
             setup: recortar(fimMin, Number.isFinite(fimReal) ? fimReal : fimMin + setup)};
@@ -5414,26 +5417,50 @@ const app = {
         return celulas;
     },
 
+    // Giros do veículo no dia: todas as viagens com ocupação no dia (inclusive a
+    // iniciada na véspera), em ordem de início. Só visual; recalculado a cada render.
+    _girosNoDia(escalas) {
+        const ordem = (escalas || []).filter(e => e.status_escala !== 'Cancelada')
+            .sort((a, b) => String(a.ocupacao_inicio || '').localeCompare(String(b.ocupacao_inicio || '')) || Number(a.id) - Number(b.id));
+        return new Map(ordem.map((e, i) => [Number(e.id), i + 1]));
+    },
+
+    _classeGiro(giro) {
+        return giro ? `giro-${((giro - 1) % 6) + 1}` : '';
+    },
+
+    _textoAjuste(ajuste) {
+        if (!ajuste) return '';
+        const partes = [['carregamento_min', 'carregamento'], ['saida_min', 'saída'], ['viagem_min', 'viagem'], ['setup_min', 'setup']]
+            .filter(([c]) => Number(ajuste[c]) > 0).map(([c, nome]) => `${nome} +${Number(ajuste[c])}min`);
+        return partes.length ? `Ajuste operacional: ${partes.join(', ')}` : '';
+    },
+
     _descricaoViagemFrota(escala) {
         const hora = escala.hora_saida_manual || escala.horario_saida || '—';
         return [escala.id_rota, escala.status_escala, `Saída ${hora}`, escala.motorista_nome,
             escala.ajudante_identificacao, escala.ocupacao_inicio && escala.ocupacao_fim
-                ? `Reserva ${escala.ocupacao_inicio} → ${escala.ocupacao_fim}` : ''].filter(Boolean).join(' · ');
+                ? `Reserva ${String(escala.ocupacao_inicio).slice(0, 16)} → ${String(escala.ocupacao_fim).slice(0, 16)}` : '',
+            this._textoAjuste(escala.ajuste_operacional)].filter(Boolean).join(' · ');
     },
 
     // Weekly fleet timeline: use the same civil-day clipping as the daily view.
     _timelineFrotaSemanal(celula, dia, idVeiculo, editar, hoje, agoraLocal) {
         const eventos = [], semJanela = [];
+        const giros = this._girosNoDia(celula.escalas);
         const pos = (intervalo, classe, titulo) => `<span class="frota-week-bar ${classe}" style="left:${intervalo.left}%;width:${intervalo.width}%" title="${escHtml(titulo)}"></span>`;
         for (const esc of celula.escalas) {
             const janela = this._intervalosEscalaNoDia(esc, dia);
             const partes = janela ? [janela.carregamento, janela.rota, janela.setup].filter(Boolean) : [];
-            const titulo = this._descricaoViagemFrota(esc);
+            const giro = giros.get(Number(esc.id));
+            const titulo = (giro ? `${giro}º giro · ` : '') + this._descricaoViagemFrota(esc);
             const acao = editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje
                 ? `onclick="app.abrirTrocaVeiculoPorId(${Number(esc.id)})"` : '';
-            const label = (acao ? `<button type="button" ${acao}` : '<span') + ` class="frota-week-label" title="${escHtml(titulo)}">${escHtml(esc.id_rota || 'Rota')}</${acao ? 'button' : 'span'}>`;
+            const marca = esc.ajuste_operacional ? '<i class="fa-solid fa-stopwatch frota-ajuste-icone" aria-label="Com ajuste operacional"></i> ' : '';
+            const label = (acao ? `<button type="button" ${acao}` : '<span') + ` class="frota-week-label ${this._classeGiro(giro)}" title="${escHtml(titulo)}">${marca}${escHtml(esc.id_rota || 'Rota')}</${acao ? 'button' : 'span'}>`;
             if (!partes.length) { semJanela.push(label); continue; }
-            const barras = [[janela.carregamento, 'frota-week-carga', 'Carregamento'], [janela.rota, 'frota-week-rota', titulo], [janela.setup, 'frota-week-setup', 'Setup']]
+            const classeRota = `frota-week-rota ${this._classeGiro(giro)}${esc.ajuste_operacional ? ' is-ajustada' : ''}`;
+            const barras = [[janela.carregamento, 'frota-week-carga', 'Carregamento'], [janela.rota, classeRota, titulo], [janela.setup, 'frota-week-setup', 'Setup']]
                 .filter(([intervalo]) => intervalo).map(([intervalo, classe, texto]) => pos(intervalo, classe, texto)).join('');
             eventos.push({inicio: Math.min(...partes.map(x => x.left)), fim: Math.max(...partes.map(x => x.left+x.width)), label, barras});
         }
@@ -5466,7 +5493,7 @@ const app = {
     renderGanttVeiculos(data) {
         const dias = this._diasFrota(data);
         const versao = document.getElementById('frota-gantt-versao');
-        if (versao) versao.textContent = 'Gantt V98.22 carregado';
+        if (versao) versao.textContent = 'Gantt V98.23 carregado';
         const hoje = this._dataFrotaISO(new Date());
         const diasSemana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
         const th = dias.map((dia, indice) => `<th class="mb-week-day-head ${dia === hoje ? 'today-col' : ''}">
@@ -5653,6 +5680,9 @@ const app = {
         info.textContent = this._descricaoViagemFrota(escala);
         select.innerHTML = '<option value="">Carregando candidatos…</option>';
         select.disabled = true;
+        this._prepararAjusteTempo(escala);
+        const conflito = document.getElementById('troca-veic-conflito');
+        if (conflito) { conflito.style.display = 'none'; conflito.innerHTML = ''; }
         const botoes = [...form.querySelectorAll('button')];
         botoes.forEach(btn => btn.disabled = true);
         this.openDrawer('drawer-troca-veiculo');
@@ -5689,24 +5719,143 @@ const app = {
         if (motivo) return this._alterarVeiculoFrota(null, motivo);
     },
 
-    async _alterarVeiculoFrota(idVeiculo, motivo) {
+    async _alterarVeiculoFrota(idVeiculo, motivo, confirmarConflito = false) {
         const escala = this._frotaEscalaSelecionada;
         if (!escala) return;
-        if (idVeiculo && !confirm(`Confirmar a atribuição de veículo à rota ${escala.id_rota} de ${escala.data_escala}?`)) return;
+        if (idVeiculo && !confirmarConflito && !confirm(`Confirmar a atribuição de veículo à rota ${escala.id_rota} de ${escala.data_escala}?`)) return;
         const finalizar = this._iniciarSalvamento('form-troca-veiculo');
         if (!finalizar) return;
+        const caixa = document.getElementById('troca-veic-conflito');
+        const botaoConfirmar = document.getElementById('troca-veic-confirmar-conflito');
+        if (botaoConfirmar) { botaoConfirmar.disabled = true; botaoConfirmar.textContent = 'Substituindo… aguarde'; }
         try {
-            const action = idVeiculo ? 'alocar' : 'desalocar';
-            const result = await this._fetchJson(`${this.API_URL}/veiculo_alocacao/${action}`, {
-                method: 'POST', body: JSON.stringify({id_escala: Number(escala.id), id_veiculo: idVeiculo, data_escala: escala.data_escala, motivo})
-            });
-            this.showToast(result.msg || 'Vínculo atualizado.');
+            const result = idVeiculo
+                ? await this._fetchJson(`${this.API_URL}/veiculo_alocacao/trocar_placa`, {
+                    method: 'POST', body: JSON.stringify({id_escala: Number(escala.id), id_veiculo: idVeiculo, confirmar: confirmarConflito})})
+                : await this._fetchJson(`${this.API_URL}/veiculo_alocacao/desalocar`, {
+                    method: 'POST', body: JSON.stringify({id_escala: Number(escala.id), motivo})});
+            const pendentes = (result.realocacao || []).filter(r => r.situacao === 'pendente').length;
+            this.showToast(result.msg || 'Vínculo atualizado.', pendentes ? 'warning' : 'success', (result.realocacao || []).length ? 12000 : 4500);
             this.fecharDrawer('drawer-troca-veiculo');
             this.carregarFrota();
         } catch (error) {
-            this.showToast(error.message, 'error');
+            const p = error?.payload;
+            if (idVeiculo && !confirmarConflito && p?.codigo === 'TROCA_COM_CONFLITO' && caixa) {
+                const fmt = v => `${String(v).slice(8, 10)}/${String(v).slice(5, 7)} ${String(v).slice(11, 16)}`;
+                const lista = (p.conflitos || []).map(c => `<li><strong>Rota ${escHtml(c.id_rota)}</strong> · ${escHtml(fmt(c.inicio))} → ${escHtml(fmt(c.fim))}</li>`).join('');
+                const liberada = p.placa_liberada
+                    ? `A placa atual (<strong>${escHtml(p.placa_liberada)}</strong>) será tentada nessas viagens, em ordem de horário. Onde não couber, a viagem fica pendente de veículo.`
+                    : 'Essas viagens ficarão pendentes de veículo.';
+                caixa.innerHTML = `<p><strong>${escHtml(p.msg)}</strong></p><ul>${lista}</ul>
+                    <p style="margin-top:8px">Ao confirmar, a placa <strong>${escHtml(p.placa_nova)}</strong> fica nesta viagem e sai das viagens acima. ${liberada} Motoristas e horários não mudam.</p>
+                    <button type="button" class="btn btn-primary" id="troca-veic-confirmar-conflito" style="width:100%;margin-top:10px">
+                        Confirmar substituição (${(p.conflitos || []).length} viagem(ns) impactada(s))</button>`;
+                caixa.style.display = '';
+                document.getElementById('troca-veic-confirmar-conflito').onclick = () => this._alterarVeiculoFrota(idVeiculo, motivo, true);
+            } else {
+                this.showToast(error.message, 'error', 8000);
+                if (botaoConfirmar) { botaoConfirmar.disabled = false; botaoConfirmar.textContent = 'Confirmar substituição'; }
+            }
         } finally {
             finalizar();
+        }
+    },
+
+    // ─── Ajuste operacional de tempo (V98.23) ───────────────
+    _camposAjuste: ['carregamento_min', 'saida_min', 'viagem_min', 'setup_min'],
+
+    _prepararAjusteTempo(escala) {
+        const secao = document.getElementById('ajuste-tempo-secao');
+        if (!secao) return;
+        const ajuste = escala?.ajuste_operacional || {};
+        for (const campo of this._camposAjuste) {
+            const sel = document.getElementById(`ajuste-${campo}`);
+            if (sel) sel.value = String(Number(ajuste[campo]) || 0);
+        }
+        const motivo = document.getElementById('ajuste-motivo');
+        if (motivo) motivo.value = '';
+        // Ajuste só faz sentido para viagem com programação; a API confirma o restante.
+        secao.style.display = escala?.status_escala === 'Cancelada' ? 'none' : '';
+        this.ajusteTempoAlterado();
+    },
+
+    _valoresAjuste() {
+        const valores = {};
+        for (const campo of this._camposAjuste) valores[campo] = Number(document.getElementById(`ajuste-${campo}`)?.value) || 0;
+        return valores;
+    },
+
+    ajusteTempoAlterado() {
+        this._previaAjuste = null;
+        const previa = document.getElementById('ajuste-previa');
+        if (previa) previa.innerHTML = '';
+        const aplicar = document.getElementById('ajuste-aplicar-btn');
+        if (aplicar) aplicar.style.display = 'none';
+    },
+
+    async previaAjusteTempo() {
+        const escala = this._frotaEscalaSelecionada;
+        const caixa = document.getElementById('ajuste-previa');
+        const aplicar = document.getElementById('ajuste-aplicar-btn');
+        const botao = document.getElementById('ajuste-previa-btn');
+        if (!escala || !caixa) return;
+        const valores = this._valoresAjuste();
+        botao.disabled = true;
+        caixa.textContent = 'Calculando prévia…';
+        try {
+            let resultado, bloqueio = null;
+            try {
+                resultado = await this._fetchJson(`${this.API_URL}/veiculo_alocacao/ajuste_tempo`, {
+                    method: 'POST', body: JSON.stringify({id_escala: Number(escala.id), ...valores, confirmar: false})});
+            } catch (error) {
+                if (!error?.payload?.previa) throw error;
+                resultado = error.payload;
+                bloqueio = error.message;
+            }
+            if (this._frotaEscalaSelecionada !== escala) return;
+            const p = resultado.previa;
+            const linha = (rotulo, antes, depois) => `<tr><th>${rotulo}</th><td>${escHtml(antes)}</td><td>${antes === depois ? '—' : `<strong>${escHtml(depois)}</strong>`}</td></tr>`;
+            const impactos = (p.impactos || []).map(c => `<li>Rota <strong>${escHtml(c.id_rota)}</strong> (${escHtml(String(c.data_escala).slice(8, 10))}/${escHtml(String(c.data_escala).slice(5, 7))}) perde a placa e volta para as pendências de frota.</li>`).join('');
+            const alertas = (p.alertas_motorista || []).map(a => `<li class="alerta">${escHtml(a)}</li>`).join('');
+            caixa.innerHTML = `<table><thead><tr><th></th><th>Original</th><th>Novo</th></tr></thead><tbody>
+                ${linha('Saída', p.saida_original, p.saida_nova)}
+                ${linha('Retorno', p.retorno_original, p.retorno_novo)}
+                ${linha('Liberação após setup', p.liberacao_original, p.liberacao_nova)}
+                </tbody></table>
+                <p style="margin-top:6px">Tempo adicional de ocupação: <strong>${Number(p.adicional_min) || 0} min</strong>${p.viagem.placa ? ` · placa ${escHtml(p.viagem.placa)}` : ' · viagem sem placa'}</p>
+                <p style="margin-top:6px"><strong>Próximas viagens impactadas:</strong> ${impactos ? '' : 'nenhuma.'}</p>${impactos ? `<ul>${impactos}</ul>` : ''}
+                ${alertas ? `<p style="margin-top:6px"><strong>Motorista</strong> (não é alterado automaticamente):</p><ul>${alertas}</ul>` : ''}
+                ${bloqueio ? `<p class="alerta" style="margin-top:6px">${escHtml(bloqueio)}</p>` : ''}`;
+            this._previaAjuste = bloqueio ? null : {id: Number(escala.id), valores};
+            aplicar.style.display = bloqueio ? 'none' : '';
+            aplicar.disabled = false;
+            aplicar.innerHTML = `<i class="fa-solid fa-check" aria-hidden="true"></i> ${Number(p.adicional_min) ? 'Confirmar ajuste' : 'Remover ajuste'}${(p.impactos || []).length ? ` e liberar ${(p.impactos || []).length} viagem(ns)` : ''}`;
+        } catch (error) {
+            caixa.innerHTML = `<p class="alerta">${escHtml(error.message)}</p>`;
+        } finally {
+            botao.disabled = false;
+        }
+    },
+
+    async aplicarAjusteTempo() {
+        const escala = this._frotaEscalaSelecionada;
+        const previa = this._previaAjuste;
+        const aplicar = document.getElementById('ajuste-aplicar-btn');
+        if (!escala || !previa || previa.id !== Number(escala.id)) return;
+        aplicar.disabled = true;
+        aplicar.textContent = 'Aplicando… aguarde';
+        try {
+            const motivo = document.getElementById('ajuste-motivo')?.value.trim() || null;
+            const result = await this._fetchJson(`${this.API_URL}/veiculo_alocacao/ajuste_tempo`, {
+                method: 'POST', body: JSON.stringify({id_escala: previa.id, ...previa.valores, motivo, confirmar: true})});
+            const avisos = (result.removidas || []).length || /Atenção/.test(result.msg || '');
+            this.showToast(result.msg || 'Ajuste aplicado.', avisos ? 'warning' : 'success', avisos ? 12000 : 4500);
+            this.fecharDrawer('drawer-troca-veiculo');
+            this.carregarFrota();
+        } catch (error) {
+            this.showToast(error.message, 'error', 8000);
+            aplicar.disabled = false;
+            aplicar.textContent = 'Confirmar ajuste';
         }
     },
 
@@ -5860,10 +6009,10 @@ const app = {
         const hoje = new Date();
         const posicaoAtual = dia === this._dataFrotaISO(hoje) ? (hoje.getHours() * 60 + hoje.getMinutes()) / 14.4 : null;
         const pos = intervalo => `left:${intervalo.left}%;width:${intervalo.width}%`;
-        const mostrarEscala = escala => {
+        const mostrarEscala = (escala, giro) => {
             const intervalo = this._intervalosEscalaNoDia(escala, dia);
             if (!intervalo) return '';
-            const reserva = this._descricaoViagemFrota(escala);
+            const reserva = (giro ? `${giro}º giro · ` : '') + this._descricaoViagemFrota(escala);
             const id = Number(escala.id);
             const editavel = this.session.perfil_acesso === 'admin' && escala.status_escala !== 'Cancelada' &&
                 escala.data_escala >= this._dataFrotaISO(hoje);
@@ -5873,8 +6022,9 @@ const app = {
             const tag = acoes ? 'button' : 'div';
             const carga = intervalo.carregamento ? `<div class="gantt-dia-bar gantt-veic-carr-bar"
                 style="${pos(intervalo.carregamento)}" title="Carregamento antecipado de ${escHtml(escala.id_rota)}"></div>` : '';
-            const rota = intervalo.rota ? `<${tag} class="gantt-dia-bar frota-dia-rota" style="${pos(intervalo.rota)}" title="${escHtml(reserva)}" ${acoes}>
-                <span class="title">${escHtml(escala.id_rota)}</span></${tag}>` : '';
+            const ajustada = Boolean(escala.ajuste_operacional);
+            const rota = intervalo.rota ? `<${tag} class="gantt-dia-bar frota-dia-rota ${this._classeGiro(giro)}${ajustada ? ' is-ajustada' : ''}" style="${pos(intervalo.rota)}" title="${escHtml(reserva)}" ${acoes}>
+                <span class="title">${ajustada ? '<i class="fa-solid fa-stopwatch" aria-label="Com ajuste operacional"></i> ' : ''}${giro ? `<small>${giro}º</small> ` : ''}${escHtml(escala.id_rota)}</span></${tag}>` : '';
             const setup = intervalo.setup ? `<div class="gantt-dia-bar gantt-veic-setup-bar"
                 style="${pos(intervalo.setup)}" title="Setup após ${escHtml(escala.id_rota)}"></div>` : '';
             return carga + rota + setup;
@@ -5889,7 +6039,8 @@ const app = {
             const paradas = d.paradas.map(p => `<div class="gantt-dia-bar frota-dia-parada"
                 style="${pos(this._intervaloParadaNoDia(p, dia))}" title="${escHtml(p.motivo || p.tipo_parada)}">
                 <span class="title">Parada</span></div>`).join('');
-            const barras = d.escalas.map(mostrarEscala).join('') + paradas;
+            const giros = this._girosNoDia(d.escalas);
+            const barras = d.escalas.map(e => mostrarEscala(e, giros.get(Number(e.id)))).join('') + paradas;
             return `<div class="gantt-dia-row"><div class="gantt-dia-mot-cell"><strong>${escHtml(v.placa)}</strong></div>
                 <div class="gantt-dia-timeline-cell" style="position:relative">
                     ${posicaoAtual === null ? '' : `<div class="gantt-dia-now-line" style="left:${posicaoAtual}%"></div>`}

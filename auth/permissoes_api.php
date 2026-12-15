@@ -161,6 +161,8 @@ function mbApiPermissions(): array
             'semanal_confirmar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
             'semanal_automatico' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar') + ['acoes_obrigatorias'=>['propor','confirmar']],
             'desalocar' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
+            'trocar_placa' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
+            'ajuste_tempo' => $write($escalaFrota, ['POST'], ['admin'], false, 'confirmar'),
             'registrar_uso' => $write($escalaFrota, ['POST'], ['admin'], false, 'editar'),
             'salvarParada' => $write($escalaFrota, ['POST'], ['admin'], false, 'editar'),
             'excluirParada' => $write($escalaFrota, ['DELETE'], ['admin'], false, 'editar'),

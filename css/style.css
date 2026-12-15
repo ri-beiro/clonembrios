@@ -1560,3 +1560,36 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 #view-gantt-veiculos #gantt-veic-wrap { max-height: calc(100vh - 150px); overflow: auto; }
 #view-gantt-veiculos #gantt-veic-head th { position: sticky; top: 0; z-index: 30; background: var(--bg-elevated, var(--bg-surface)); }
 #view-gantt-veiculos #gantt-veic-head th.mot-col { left: 0; z-index: 31; }
+
+/* V98.23 — Giros por veículo/dia e ajustes operacionais de tempo */
+.giro-1 { --giro: #3b6fb6; }
+.giro-2 { --giro: #1a9ba3; }
+.giro-3 { --giro: #7a5bc7; }
+.giro-4 { --giro: #c2557f; }
+.giro-5 { --giro: #4f63d6; }
+.giro-6 { --giro: #9a4fae; }
+.gd-dot[class*="giro-"] { background: var(--giro); }
+#view-gantt-veiculos .frota-week-rota[class*="giro-"],
+.frota-dia-rota[class*="giro-"] { background: var(--giro); }
+#view-gantt-veiculos .frota-week-label[class*="giro-"] { border-left: 3px solid var(--giro); padding-left: 4px; }
+#view-gantt-veiculos .frota-week-rota.is-ajustada,
+.frota-dia-rota.is-ajustada {
+    outline: 2px dashed #f59e0b; outline-offset: 1px;
+    background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.18) 0 4px, transparent 4px 10px);
+}
+.frota-ajuste-icone, .frota-dia-rota .fa-stopwatch { color: #f59e0b; }
+.frota-dia-rota.is-ajustada .fa-stopwatch { color: #fff; }
+.frota-legenda-giros { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.frota-legenda-giros .gd-dot { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; }
+.gantt-dia-legend .gd-dot[class*="giro-"] + .gd-dot[class*="giro-"] { margin-left: -2px; }
+.ajuste-tempo-secao { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border-color); }
+.ajuste-tempo-secao h4 { font-size: 15px; margin-bottom: 6px; }
+.ajuste-tempo-ajuda { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.ajuste-tempo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ajuste-tempo-grid label, .ajuste-tempo-motivo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; }
+.ajuste-tempo-motivo { margin-top: 10px; }
+.ajuste-previa:not(:empty) { margin-top: 12px; padding: 10px; border: 1px solid var(--border-color); border-radius: 8px; font-size: 12.5px; }
+.ajuste-previa table { width: 100%; border-collapse: collapse; }
+.ajuste-previa th, .ajuste-previa td { text-align: left; padding: 3px 4px; }
+.ajuste-previa .alerta { color: var(--status-red, #dc2626); font-weight: 600; }
+#troca-veic-conflito ul, .ajuste-previa ul { margin: 6px 0 0 18px; }
