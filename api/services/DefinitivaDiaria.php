@@ -9,23 +9,25 @@ require_once __DIR__ . '/RecalculoRotaService.php';
 require_once __DIR__ . '/OffloadRotaService.php';
 require_once __DIR__ . '/DeslocamentoLocalService.php';
 require_once __DIR__ . '/AjusteOperacional.php';
+require_once __DIR__ . '/ProgramacaoFrota.php';
 
 /**
  * V98.24 — Definitiva diária.
  *
  * Recebe as viagens lidas no navegador do PDF da definitiva (mesma leitura do
  * gerador de programação: rota, lojas, dia/hora de entrega, caixas, carregamento)
- * e aplica no dia escolhido:
+ * e aplica no dia escolhido SOMENTE na programação de VEÍCULOS:
  *  - rotas com viagem no dia: horário de saída e duração recalculados pelas lojas
  *    da definitiva (mesmo cálculo do cadastro: KM da 1ª/última loja + offload da
- *    última), gravados SOMENTE na viagem (hora_saida_manual/duracao_manual);
- *  - rotas cadastradas sem viagem no dia e cuja saída cai no dia: nova viagem
- *    "Extra Pendente";
- *  - viagens do dia que não constam no PDF: canceladas (opcional) com a placa liberada;
+ *    última), gravados na programação de frota (ProgramacaoFrota), nunca na viagem;
+ *  - rotas cadastradas sem viagem no dia: apenas informadas (nenhuma viagem é criada);
+ *  - viagens do dia que não constam no PDF (opcional): saem da escala de veículos
+ *    (placa liberada e fora da distribuição); continuam na escala de motoristas;
  *  - placas que passaram a se sobrepor: a viagem que começa antes fica com a placa;
  *  - viagens do dia sem placa: distribuição automática pelo mesmo motor do
- *    "Auto Preencher Frota";
- *  - motoristas: regras revalidadas e só sinalizadas (nunca trocados).
+ *    "Auto Preencher Frota".
+ * A escala de motoristas segue o Cadastro de Rotas: a definitiva não altera rota, horário,
+ * duração, status, motorista nem ajudante das viagens; só a placa (id_veiculo) é gravada.
  * O cadastro de rotas nunca é alterado. A prévia executa tudo e desfaz (rollback);
  * a confirmação refaz sob a mesma trava e só grava se a escala não mudou.
  */
@@ -33,12 +35,15 @@ final class DefinitivaDiaria
 {
     public const TABELA = 'definitivas_dia_mbescala';
     public const TABELA_VIAGENS = 'definitivas_viagens_mbescala';
+    public const TABELA_FROTA = ProgramacaoFrota::TABELA;
     private const LIMITE_VIAGENS = 1000;
     private const LIMITE_LOJAS = 200;
 
     private EscalaEngine $engine;
     private FrotaRepositorio $frota;
     private FrotaSemanal $semanal;
+    /** Viagens com programação de frota gravada nesta execução. */
+    private array $frotaTocadas = [];
 
     public function __construct(private readonly PDO $db, private readonly string $cd)
     {
@@ -91,6 +96,7 @@ final class DefinitivaDiaria
             KEY idx_definitiva_viagens (id_definitiva),
             KEY idx_definitiva_viagens_escala (id_escala)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+        ProgramacaoFrota::garantirTabela($db);
     }
 
     /** Dias com definitiva confirmada no período (para a marcação visual). */
@@ -125,13 +131,11 @@ final class DefinitivaDiaria
         $agora = new DateTimeImmutable('now', new DateTimeZone(ExecucaoTemporal::FUSO));
         $dia = self::validarDia($dia, $agora);
         $normalizada = self::normalizarEntrada($entrada);
-        if ($confirmar) {
-            if (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token)) {
-                throw new InvalidArgumentException('Gere a prévia da definitiva antes de confirmar.');
-            }
-            self::garantirTabelas($this->db);
-            AjusteOperacional::garantirTabelas($this->db);
+        if ($confirmar && (!is_string($token) || !preg_match('/^[a-f0-9]{64}$/D', $token))) {
+            throw new InvalidArgumentException('Gere a prévia da definitiva antes de confirmar.');
         }
+        self::garantirTabelas($this->db);
+        AjusteOperacional::garantirTabelas($this->db);
         return $this->engine->executarPlanejamentoSerializado(function () use ($dia, $normalizada, $confirmar, $token, $cancelarAusentes, $usuario, $username, $agora): array {
             $this->db->beginTransaction();
             try {
@@ -250,16 +254,23 @@ final class DefinitivaDiaria
             WHERE e.data_escala BETWEEN ? AND ? AND (e.data_escala=? OR e.id_veiculo IS NOT NULL)
             ORDER BY e.id FOR UPDATE");
         $stmt->execute([$this->cd, $d->modify('-2 days')->format('Y-m-d'), $d->modify('+2 days')->format('Y-m-d'), $dia]);
-        return $stmt->fetchAll(PDO::FETCH_NUM);
+        $escalas = $stmt->fetchAll(PDO::FETCH_NUM);
+        $frota = $this->db->prepare('SELECT id_escala, hora_saida, duracao, fora_definitiva FROM ' . self::TABELA_FROTA . '
+            WHERE sigla_cd=? AND data_operacao=? ORDER BY id_escala FOR UPDATE');
+        $frota->execute([$this->cd, $dia]);
+        return [$escalas, $frota->fetchAll(PDO::FETCH_NUM)];
     }
 
     private function escalasDoDia(string $dia): array
     {
-        $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
-        $dur = 'COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
+        $horaViagem = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $durViagem = 'COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
+        $hora = 'COALESCE(' . ProgramacaoFrota::horaSql($this->db) . ',' . substr($horaViagem, 9);
+        $dur = 'COALESCE(' . ProgramacaoFrota::duracaoSql($this->db) . ',' . substr($durViagem, 9);
         $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.status_escala, e.id_motorista, e.id_veiculo, e.atraso_minutos,
                 e.confirmado_pdf, e.hora_saida_manual, e.duracao_manual,
-                $hora AS hora, $dur AS duracao,
+                $hora AS hora, $dur AS duracao, $horaViagem AS hora_viagem, $durViagem AS duracao_viagem,
+                " . ProgramacaoFrota::foraSql($this->db) . " AS fora,
                 COALESCE(e.hora_saida_snapshot,r.horario_saida) AS hora_prevista,
                 COALESCE(e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_prevista,
                 r.situacao, r.grupo_exigido, r.is_pernoite, r.paradas_json,
@@ -276,6 +287,7 @@ final class DefinitivaDiaria
 
     private function executar(string $dia, array $entrada, bool $cancelarAusentes, DateTimeImmutable $agora, bool $confirmar): array
     {
+        $this->frotaTocadas = [];
         $motivoBase = 'Definitiva de ' . self::br($dia);
         $escalas = $this->escalasDoDia($dia);
         $porRota = [];
@@ -381,7 +393,7 @@ final class DefinitivaDiaria
                         $item['duracao_nova'] = $proj['duracao'];
                         $mudou = $item['saida_nova'] !== $item['saida_anterior'] || abs($proj['duracao'] - (float)$e['duracao']) >= 0.01;
                         $item['situacao'] = $mudou ? 'atualizada' : 'sem_alteracao';
-                        if ($mudou) $this->atualizarTempos($e, $proj, $motivoBase);
+                        $this->programarFrota($e, $proj, $dia);
                     }
                 }
                 $itens[] = $item;
@@ -405,11 +417,14 @@ final class DefinitivaDiaria
             $saidaNova = OcupacaoVeiculo::dataHora($dia . ' ' . ($proj['ok'] ? $proj['hora'] : (string)$cad['horario_saida']));
             if ($saidaNova !== null && $saidaNova <= $agora) {
                 $item['situacao'] = 'outro_dia';
-                $item['motivo'] = 'Horário de saída já passou; a viagem não foi criada.';
+                $item['motivo'] = 'Horário de saída já passou.';
                 $itens[] = $item;
                 continue;
             }
-            $item['situacao'] = 'nova';
+            // A definitiva não cria viagens: a viagem é compartilhada com a escala de motoristas,
+            // que segue o Cadastro de Rotas.
+            $item['situacao'] = 'nao_prevista';
+            $item['motivo'] = 'Rota sem viagem prevista neste dia: nenhuma viagem foi criada (a escala de motoristas segue o Cadastro de Rotas).';
             if ($proj['aviso'] ?? null) $item['avisos'][] = $proj['aviso'];
             if ($proj['ok']) {
                 $item['saida_nova'] = substr($proj['hora'], 0, 5);
@@ -417,11 +432,8 @@ final class DefinitivaDiaria
             } else {
                 $item['saida_nova'] = substr((string)$cad['horario_saida'], 0, 5);
                 $item['duracao_nova'] = (float)$cad['duracao_estimada_hs'];
-                $item['avisos'][] = $proj['motivo'] . ' Usados os horários do cadastro.';
+                $item['avisos'][] = $proj['motivo'];
             }
-            $mudouCad = $proj['ok'] && ($item['saida_nova'] !== substr((string)$cad['horario_saida'], 0, 5)
-                || abs($proj['duracao'] - (float)$cad['duracao_estimada_hs']) >= 0.01);
-            $item['id_escala'] = $this->criarViagem($cad['id'], $dia, $mudouCad ? $proj : null);
             $itens[] = $item;
         }
 
@@ -436,22 +448,24 @@ final class DefinitivaDiaria
                 'saida_anterior'=>substr((string)$e['hora'], 0, 5), 'duracao_anterior'=>(float)$e['duracao'],
                 'saida_nova'=>null, 'duracao_nova'=>null, 'placa'=>$e['placa'], 'motorista'=>$e['motorista'], 'lojas'=>null, 'caixas'=>null];
             $saida = OcupacaoVeiculo::dataHora($dia . ' ' . $e['hora']);
-            if (!$cancelarAusentes) {
-                $item['motivo'] = 'Não consta na definitiva; mantida (cancelamento desmarcado).';
+            if ($saida !== null && $saida <= $agora) {
+                $item['motivo'] = 'Não consta na definitiva, mas já foi iniciada; mantida na escala de veículos.';
+            } elseif (!$cancelarAusentes) {
+                $this->limparFrota((int)$e['id']);
+                $item['motivo'] = 'Não consta na definitiva; mantida na escala de veículos (opção desmarcada).';
             } elseif ($cancelamentoBloqueado) {
-                $item['motivo'] = 'Não consta na definitiva; mantida (o PDF cobre menos da metade das viagens do dia).';
-            } elseif ($saida !== null && $saida <= $agora) {
-                $item['motivo'] = 'Não consta na definitiva, mas já foi iniciada; mantida.';
+                $this->limparFrota((int)$e['id']);
+                $item['motivo'] = 'Não consta na definitiva; mantida na escala de veículos (o PDF cobre menos da metade das viagens do dia).';
             } else {
-                $this->cancelarViagem($e, $motivoBase . ': rota ausente na definitiva.');
-                $item['situacao'] = 'cancelada';
-                $item['motivo'] = 'Não consta na definitiva; cancelada' . ($e['placa'] ? ' e placa ' . $e['placa'] . ' liberada.' : '.');
+                $this->retirarDaFrota($e, $dia, $motivoBase . ': rota ausente na definitiva.');
+                $item['situacao'] = 'retirada';
+                $item['motivo'] = 'Não consta na definitiva; retirada da escala de veículos' . ($e['placa'] ? ' e placa ' . $e['placa'] . ' liberada' : '')
+                    . '. Continua na escala de motoristas.';
             }
             $itens[] = $item;
         }
 
         $frota = $this->resolverFrota($dia, $agora, $motivoBase);
-        $motoristas = $this->revalidarMotoristas($dia, $itens);
 
         // Placa/motorista finais de cada viagem do dia, para a prévia.
         $finais = [];
@@ -467,24 +481,24 @@ final class DefinitivaDiaria
         }
         unset($i);
 
-        $contagens = array_fill_keys(['atualizada','sem_alteracao','nova','mantida','cancelada','ausente',
+        $contagens = array_fill_keys(['atualizada','sem_alteracao','nao_prevista','mantida','retirada','ausente',
             'outro_dia','nao_cadastrada','terceirizada','inativa','ambigua'], 0);
         foreach ($itens as $i) $contagens[$i['situacao']] = ($contagens[$i['situacao']] ?? 0) + 1;
         $contagens['placas_distribuidas'] = count($frota['distribuidas']);
         $contagens['placas_removidas'] = count($frota['removidas']);
         $contagens['sem_placa'] = count($frota['pendentes']);
-        $contagens['alertas_motorista'] = count($motoristas);
-        $contagens['viagens_no_dia'] = count($finais);
-        $contagens['com_placa'] = count(array_filter($finais, fn($e) => $e['id_veiculo'] !== null));
+        $naFrota = array_filter($finais, static fn($e) => !(int)$e['fora']);
+        $contagens['viagens_no_dia'] = count($naFrota);
+        $contagens['com_placa'] = count(array_filter($naFrota, static fn($e) => $e['id_veiculo'] !== null));
 
-        $doDia = $contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['ausente'] + $contagens['cancelada'];
+        $doDia = $contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['ausente'] + $contagens['retirada'];
         $avisos = [];
         if ($cancelamentoBloqueado) {
-            $avisos[] = "O PDF cobre só {$cobertas} de " . count($proprias) . ' viagens do dia: nenhuma viagem foi cancelada. Cancele manualmente se for o caso.';
-        } elseif ($doDia > 0 && ($contagens['ausente'] + $contagens['cancelada']) > ($doDia / 2)) {
+            $avisos[] = "O PDF cobre só {$cobertas} de " . count($proprias) . ' viagens do dia: nenhuma viagem foi retirada da escala de veículos.';
+        } elseif ($doDia > 0 && ($contagens['ausente'] + $contagens['retirada']) > ($doDia / 2)) {
             $avisos[] = 'Mais da metade das viagens do dia não consta no PDF. Confira se a definitiva é deste dia antes de confirmar.';
         }
-        if ($contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['nova'] === 0) {
+        if ($contagens['atualizada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['nao_prevista'] === 0) {
             $avisos[] = 'Nenhuma rota do PDF pertence a este dia.';
         }
 
@@ -493,7 +507,7 @@ final class DefinitivaDiaria
             'faturamento' => $entrada['faturamento'], 'cancelar_ausentes' => $cancelarAusentes,
             'contagens' => $contagens, 'avisos' => $avisos,
             'viagens' => array_map(static function (array $i): array { unset($i['_lojas']); return $i; }, $itens),
-            'frota' => $frota, 'motoristas' => $motoristas,
+            'frota' => $frota, 'motoristas' => [],
             '_lojas' => array_column(array_filter($itens, fn($i) => isset($i['_lojas'])), '_lojas', 'rota'),
             'msg' => self::mensagem($contagens, $confirmar),
         ];
@@ -503,8 +517,8 @@ final class DefinitivaDiaria
     {
         $partes = [];
         if ($c['atualizada']) $partes[] = $c['atualizada'] . ' com horário atualizado';
-        if ($c['nova']) $partes[] = $c['nova'] . ' nova(s)';
-        if ($c['cancelada']) $partes[] = $c['cancelada'] . ' cancelada(s)';
+        if ($c['retirada']) $partes[] = $c['retirada'] . ' retirada(s) da escala de veículos';
+        if ($c['nao_prevista']) $partes[] = $c['nao_prevista'] . ' rota(s) sem viagem prevista (não criadas)';
         if ($c['sem_alteracao']) $partes[] = $c['sem_alteracao'] . ' sem alteração';
         $frota = $c['placas_distribuidas'] . ' placa(s) distribuída(s), ' . $c['sem_placa'] . ' viagem(ns) sem placa';
         return ($confirmar ? 'Definitiva aplicada: ' : 'Prévia: ') . ($partes ? implode(', ', $partes) : 'nenhuma viagem alterada')
@@ -673,35 +687,47 @@ final class DefinitivaDiaria
         return $data;
     }
 
-    private function atualizarTempos(array $e, array $tempos, string $motivo): void
+    /**
+     * Horário/duração da definitiva gravados só na programação de frota. Igual ao da própria viagem
+     * (cadastro): remove a sobreposição. A viagem (escala de motoristas) não é alterada.
+     */
+    private function programarFrota(array $e, array $proj, string $dia): void
     {
-        $this->db->prepare('UPDATE escalas_mbescala SET hora_saida_manual=?, duracao_manual=? WHERE id=?')
-            ->execute([$tempos['hora'], $tempos['duracao'], (int)$e['id']]);
-        $this->engine->sincronizarAlocacaoVeiculo((int)$e['id']);
-        $this->engine->registrarAuditoria((int)$e['id'], $_SESSION['user_id'] ?? null, $_SESSION['username'] ?? 'sistema',
-            'alterou_horario', ['hora_saida_manual'=>substr((string)$e['hora'], 0, 8), 'duracao_manual'=>$e['duracao']],
-            ['hora_saida_manual'=>$tempos['hora'], 'duracao_manual'=>$tempos['duracao']], $motivo . ': horários pelas lojas da definitiva.');
+        $id = (int)$e['id'];
+        $igual = $proj['hora'] === substr((string)$e['hora_viagem'], 0, 8)
+            && abs((float)$proj['duracao'] - (float)$e['duracao_viagem']) < 0.01;
+        if ($igual) {
+            $this->db->prepare('DELETE FROM ' . self::TABELA_FROTA . ' WHERE id_escala=?')->execute([$id]);
+        } else {
+            $this->gravarFrota($id, $dia, $proj['hora'], $proj['duracao'], 0);
+        }
+        if ($e['id_veiculo']) $this->engine->sincronizarAlocacaoVeiculo($id);
     }
 
-    private function criarViagem(string $rota, string $dia, ?array $tempos): int
+    /** Viagem fora do PDF com a opção desmarcada: volta a seguir o cadastro na frota. */
+    private function limparFrota(int $id): void
     {
-        $this->db->prepare("INSERT INTO escalas_mbescala (id_rota, data_escala, status_escala, hora_saida_manual, duracao_manual)
-            VALUES (?, ?, 'Extra Pendente', ?, ?)")->execute([$rota, $dia, $tempos['hora'] ?? null, $tempos['duracao'] ?? null]);
-        $id = (int)$this->db->lastInsertId();
-        $this->engine->sincronizarAlocacaoVeiculo($id);
-        return $id;
+        $this->db->prepare('DELETE FROM ' . self::TABELA_FROTA . ' WHERE id_escala=? AND fora_definitiva=1')->execute([$id]);
     }
 
-    private function cancelarViagem(array $e, string $motivo): void
+    /** Sai só da escala de veículos: placa liberada e fora da distribuição. Status/motorista intactos. */
+    private function retirarDaFrota(array $e, string $dia, string $motivo): void
     {
         if ($e['id_veiculo']) {
             $r = $this->engine->desalocarVeiculoSeparado((int)$e['id'], $motivo);
             if (($r['status'] ?? null) !== 'sucesso') throw new DomainException('Não foi possível liberar a placa da Rota ' . $e['id_rota'] . '. Nada foi gravado.');
         }
-        $this->db->prepare("UPDATE escalas_mbescala SET status_escala='Cancelada' WHERE id=?")->execute([(int)$e['id']]);
-        $this->engine->sincronizarAlocacaoVeiculo((int)$e['id']);
-        $this->engine->registrarAuditoria((int)$e['id'], $_SESSION['user_id'] ?? null, $_SESSION['username'] ?? 'sistema',
-            'cancelou_escala', [], [], $motivo);
+        $this->gravarFrota((int)$e['id'], $dia, null, null, 1);
+    }
+
+    private function gravarFrota(int $id, string $dia, ?string $hora, ?float $duracao, int $fora): void
+    {
+        $this->db->prepare('INSERT INTO ' . self::TABELA_FROTA . ' (id_escala, sigla_cd, data_operacao, hora_saida, duracao, fora_definitiva, atualizado_em)
+                VALUES (?,?,?,?,?,?,NOW())
+            ON DUPLICATE KEY UPDATE sigla_cd=VALUES(sigla_cd), data_operacao=VALUES(data_operacao), hora_saida=VALUES(hora_saida),
+                duracao=VALUES(duracao), fora_definitiva=VALUES(fora_definitiva), atualizado_em=VALUES(atualizado_em)')
+            ->execute([$id, $this->cd, $dia, $hora, $duracao, $fora]);
+        $this->frotaTocadas[$id] = true;
     }
 
     /**
@@ -748,7 +774,7 @@ final class DefinitivaDiaria
                 if ($perde !== $r) $mantida = $r;
             }
         }
-        $ids = array_map(fn($e) => (int)$e['id'], array_filter($this->escalasDoDia($dia), fn($e) => $e['id_veiculo'] === null));
+        $ids = array_map(fn($e) => (int)$e['id'], array_filter($this->escalasDoDia($dia), fn($e) => $e['id_veiculo'] === null && !(int)$e['fora']));
         foreach ($removidas as $r) $ids[] = $r['id_escala'];
         $dist = $this->semanal->distribuirEscalas($ids);
         $distribuidas = array_map(fn($p) => ['id_escala'=>$p['id_escala'], 'rota'=>$p['id_rota'], 'data'=>$p['data_escala'],
@@ -765,44 +791,6 @@ final class DefinitivaDiaria
         return (string)($stmt->fetchColumn() ?: $id);
     }
 
-    /** Revalida o motorista das viagens com horário alterado ou criadas. Só sinaliza. */
-    private function revalidarMotoristas(string $dia, array $itens): array
-    {
-        $alvos = [];
-        foreach ($itens as $i) if (in_array($i['situacao'], ['atualizada','nova'], true) && $i['id_escala']) $alvos[] = (int)$i['id_escala'];
-        if (!$alvos) return [];
-        $stmt = $this->db->prepare('SELECT e.id, e.id_rota, e.id_motorista, e.hora_saida_manual, e.duracao_manual,
-                r.grupo_exigido, r.is_restrito, r.is_pernoite, r.horario_saida, r.duracao_estimada_hs, m.nome
-            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
-            LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista
-            WHERE e.id IN (' . implode(',', array_fill(0, count($alvos), '?')) . ') AND e.id_motorista IS NOT NULL');
-        $stmt->execute([$this->cd, ...$alvos]);
-        $textos = [
-            'PERFIL_INDISPONIVEL_OU_INCOMPATIVEL' => 'perfil indisponível ou incompatível com a rota',
-            'PROGRAMACAO_INSUFICIENTE' => 'programação insuficiente',
-        ];
-        $alertas = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $e) {
-            $rota = $e;
-            $rota['id'] = $e['id_rota'];
-            $motivo = null;
-            $ok = false;
-            try {
-                $ok = (bool)$this->engine->validarMotoristaDisponivel((int)$e['id_motorista'], $rota, $dia, (int)$e['id'], $motivo);
-            } catch (InvalidArgumentException $ex) {
-                $motivo = $ex->getMessage();
-            }
-            if (!$ok) {
-                $alertas[] = ['id_escala'=>(int)$e['id'], 'rota'=>$e['id_rota'], 'motorista'=>$e['nome'],
-                    'msg'=>'Com o novo horário, o motorista ' . ($e['nome'] ?: '#' . $e['id_motorista'])
-                        . ' não atende às regras de jornada/descanso na Rota ' . $e['id_rota']
-                        . ($motivo ? ' (' . ($textos[$motivo] ?? strtolower(str_replace('_', ' ', $motivo))) . ')' : '')
-                        . '. O motorista foi mantido; revise na escala de motoristas.'];
-            }
-        }
-        return $alertas;
-    }
-
     private function registrar(string $dia, array $entrada, bool $cancelarAusentes, array &$resultado, int $usuario,
                                string $username, DateTimeImmutable $agora): int
     {
@@ -811,14 +799,18 @@ final class DefinitivaDiaria
         $versao = (int)$stmt->fetchColumn() + 1;
         $lojas = $resultado['_lojas'];
         unset($resultado['_lojas']);
-        $resumo = ['contagens'=>$resultado['contagens'], 'frota'=>$resultado['frota'], 'motoristas'=>$resultado['motoristas'],
-            'avisos'=>$resultado['avisos']];
+        $resumo = ['contagens'=>$resultado['contagens'], 'frota'=>$resultado['frota'], 'avisos'=>$resultado['avisos']];
         $this->db->prepare('INSERT INTO ' . self::TABELA . ' (sigla_cd, data_operacao, versao, arquivo_nome, arquivo_hash, faturamento,
                 cancelou_ausentes, resumo_json, id_usuario, username, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
             ->execute([$this->cd, $dia, $versao, $entrada['arquivo']['nome'], $entrada['arquivo']['hash'], $entrada['faturamento'],
                 $cancelarAusentes ? 1 : 0, json_encode($resumo, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                 $usuario > 0 ? $usuario : null, mb_substr($username, 0, 100), $agora->format('Y-m-d H:i:s')]);
         $idDefinitiva = (int)$this->db->lastInsertId();
+        if ($this->frotaTocadas) {
+            $ids = array_keys($this->frotaTocadas);
+            $this->db->prepare('UPDATE ' . self::TABELA_FROTA . ' SET id_definitiva=? WHERE id_escala IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')
+                ->execute([$idDefinitiva, ...$ids]);
+        }
         $ins = $this->db->prepare('INSERT INTO ' . self::TABELA_VIAGENS . ' (id_definitiva, id_escala, id_rota, situacao,
                 hora_saida_anterior, duracao_anterior, hora_saida_nova, duracao_nova, carregamento_pdf, tipo_veiculo_pdf,
                 caixas_total, lojas_json, detalhes_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');

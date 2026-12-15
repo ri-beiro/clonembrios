@@ -35,3 +35,15 @@ CREATE TABLE IF NOT EXISTS definitivas_viagens_mbescala (
     KEY idx_definitiva_viagens (id_definitiva),
     KEY idx_definitiva_viagens_escala (id_escala)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Programação de VEÍCULOS da definitiva (por viagem). A escala de motoristas não lê esta tabela.
+CREATE TABLE IF NOT EXISTS definitivas_frota_mbescala (
+    id_escala INT NOT NULL PRIMARY KEY,
+    sigla_cd VARCHAR(20) NOT NULL,
+    data_operacao DATE NOT NULL,
+    hora_saida TIME NULL,
+    duracao DECIMAL(6,2) NULL,
+    fora_definitiva TINYINT(1) NOT NULL DEFAULT 0,
+    id_definitiva INT NULL,
+    atualizado_em DATETIME NOT NULL,
+    KEY idx_frota_def_dia (sigla_cd, data_operacao)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

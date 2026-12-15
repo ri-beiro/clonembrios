@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/ExecucaoTemporal.php';
 require_once __DIR__ . '/AjusteOperacional.php';
+require_once __DIR__ . '/ProgramacaoFrota.php';
 
 /** Janela física local [início, fim), usada pela escala, manutenção e projeção da Frota. */
 final class OcupacaoVeiculo
@@ -38,27 +39,33 @@ final class OcupacaoVeiculo
         return null;
     }
 
-    public static function saidaSql(): string
+    /**
+     * $frota = true: programação de VEÍCULOS (a definitiva diária tem prioridade, ver ProgramacaoFrota).
+     * $frota = false (padrão): programação da viagem, a mesma da escala de motoristas.
+     */
+    public static function saidaSql(?PDO $db = null, bool $frota = false): string
     {
-        return "TIMESTAMP(e.data_escala, COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00'))";
+        $definitiva = $frota ? ProgramacaoFrota::horaSql($db) . ', ' : '';
+        return "TIMESTAMP(e.data_escala, COALESCE({$definitiva}e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00'))";
     }
 
-    public static function duracaoSql(): string
+    public static function duracaoSql(?PDO $db = null, bool $frota = false): string
     {
-        return 'COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0)';
+        $definitiva = $frota ? ProgramacaoFrota::duracaoSql($db) . ', ' : '';
+        return "COALESCE({$definitiva}e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0)";
     }
 
     /** Expressões com aliases e (escala), r (rota) e t (tipo de veículo). */
-    public static function inicioSql(): string
+    public static function inicioSql(?PDO $db = null, bool $frota = false): string
     {
-        $saida = self::saidaSql();
+        $saida = self::saidaSql($db, $frota);
         return "DATE_SUB($saida, INTERVAL GREATEST(COALESCE(t.tempo_carregamento_minutos, 0), 0) MINUTE)";
     }
 
-    public static function fimOperacionalSql(?PDO $db = null): string
+    public static function fimOperacionalSql(?PDO $db = null, bool $frota = false): string
     {
-        $saida = self::saidaSql();
-        $duracao = self::duracaoSql();
+        $saida = self::saidaSql($db, $frota);
+        $duracao = self::duracaoSql($db, $frota);
         $base = $baseOriginal = "DATE_ADD($saida, INTERVAL ROUND(GREATEST($duracao, 0) * 3600) SECOND)";
         $precaucaoLegada = "CAST(DATE_ADD($base, INTERVAL GREATEST(COALESCE(e.atraso_minutos, 0), 0) MINUTE) AS DATETIME)";
         // Ajustes operacionais (carregamento, saída e viagem) deslocam o retorno.
@@ -79,9 +86,9 @@ final class OcupacaoVeiculo
         return "CAST(GREATEST($base, COALESCE($projecao,$precaucaoLegada)) AS DATETIME)";
     }
 
-    public static function fimSql(?PDO $db = null): string
+    public static function fimSql(?PDO $db = null, bool $frota = false): string
     {
-        $fim = self::fimOperacionalSql($db);
+        $fim = self::fimOperacionalSql($db, $frota);
         $ajuste = AjusteOperacional::setupSql($db);
         $setup = "GREATEST(COALESCE(t.tempo_setup_minutos, 0), 0)" . ($ajuste === '0' ? '' : " + $ajuste");
         return "DATE_ADD(($fim), INTERVAL $setup MINUTE)";

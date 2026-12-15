@@ -1325,13 +1325,13 @@ class EscalaEngine {
     public function obterEscalasSemVeiculo($dataStr) {
         $stmt = $this->conn->prepare(
             "SELECT e.id, e.id_rota, e.data_escala,
-                    COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00') as hora_saida,
-                    COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao,
+                    COALESCE(" . ProgramacaoFrota::horaSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida, '06:00:00') as hora_saida,
+                    COALESCE(" . ProgramacaoFrota::duracaoSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao,
                     m.nome as motorista_nome, r.cor as cor_rota, r.grupo_exigido
              FROM escalas_mbescala e
              JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
              JOIN motoristas_mbescala m ON e.id_motorista = m.id AND m.sigla_cd = r.sigla_cd
-             WHERE e.data_escala = ? AND e.id_veiculo IS NULL
+             WHERE e.data_escala = ? AND e.id_veiculo IS NULL AND NOT " . ProgramacaoFrota::foraSql(($this->conn instanceof PDO ? $this->conn : null)) . "
                AND e.status_escala <> 'Cancelada'
                AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
              ORDER BY hora_saida ASC"
@@ -2278,10 +2278,10 @@ class EscalaEngine {
                 }
                 $stmt = $this->conn->prepare(
                     "SELECT e.id, e.id_rota, e.data_escala, e.atraso_minutos, r.is_pernoite, r.is_restrito, r.grupo_exigido,
-                            COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) as horario_saida,
-                            COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao_estimada_hs
+                            COALESCE(" . ProgramacaoFrota::horaSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) as horario_saida,
+                            COALESCE(" . ProgramacaoFrota::duracaoSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs, 0) as duracao_estimada_hs
                      FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
-                     WHERE e.data_escala = ? AND e.id_veiculo IS NULL
+                     WHERE e.data_escala = ? AND e.id_veiculo IS NULL AND NOT " . ProgramacaoFrota::foraSql(($this->conn instanceof PDO ? $this->conn : null)) . "
                        AND e.status_escala IN ('Prevista','Extra Pendente','Confirmada') AND r.situacao='Ativa' AND COALESCE(e.confirmado_pdf,0)=0 AND COALESCE(e.atraso_minutos,0)=0 AND r.sigla_cd = ? AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' ORDER BY e.id FOR UPDATE"
                 );
                 $stmt->execute([$dataStr, $this->sigla_cd]);
@@ -2731,8 +2731,8 @@ class EscalaEngine {
         $stmtParada->execute([$id_veiculo, $fim, $inicio]);
         if ($stmtParada->fetchColumn() !== false) return false;
 
-        $inicioSql = OcupacaoVeiculo::inicioSql();
-        $fimSql = OcupacaoVeiculo::fimSql($this->conn instanceof PDO ? $this->conn : null);
+        $inicioSql = OcupacaoVeiculo::inicioSql(($this->conn instanceof PDO ? $this->conn : null), true);
+        $fimSql = OcupacaoVeiculo::fimSql(($this->conn instanceof PDO ? $this->conn : null), true);
         $stmtConf = $this->conn->prepare(
             "SELECT e.id FROM escalas_mbescala e
              LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
@@ -2769,8 +2769,8 @@ class EscalaEngine {
         if (!$this->conn->inTransaction()) throw new LogicException('A projeção da frota exige transação ativa.');
         $stmt = $this->conn->prepare(
             "SELECT e.id_veiculo, e.data_escala, e.status_escala,
-                    COALESCE(e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) AS hora_saida,
-                    COALESCE(e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao
+                    COALESCE(" . ProgramacaoFrota::horaSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.hora_saida_manual, e.hora_saida_snapshot, r.horario_saida) AS hora_saida,
+                    COALESCE(" . ProgramacaoFrota::duracaoSql(($this->conn instanceof PDO ? $this->conn : null)) . ", e.duracao_manual, e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao
              FROM escalas_mbescala e
              LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
              LEFT JOIN motoristas_mbescala m ON e.id_rota IS NULL AND m.id = e.id_motorista
@@ -2801,7 +2801,7 @@ class EscalaEngine {
         $stmtEsc = $this->conn->prepare(
             "SELECT e.id, e.id_rota, e.id_motorista, e.id_veiculo, e.id_ajudante, e.status_escala, e.data_escala, e.atraso_minutos,
                     r.grupo_exigido, r.is_restrito, r.is_pernoite, r.situacao, e.confirmado_pdf,
-                    e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
+                    " . ProgramacaoFrota::colunas(($this->conn instanceof PDO ? $this->conn : null)) . ",e.hora_saida_snapshot,e.duracao_snapshot_hs,
                     r.horario_saida,r.duracao_estimada_hs,
                     " . AjusteOperacional::totalSql($this->conn instanceof PDO ? $this->conn : null) . " AS ajuste_total_min
              FROM escalas_mbescala e

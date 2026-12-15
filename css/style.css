@@ -1628,8 +1628,8 @@ body[data-perfil="operador"] .view-section:not(#view-operacao) .admin-only { dis
 .definitiva-tabela th { color: var(--text-muted); font-weight: 600; position: sticky; top: 0; background: var(--bg-surface); }
 .definitiva-tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .definitiva-tag.atualizada { background: rgba(59, 111, 182, .15); color: #3b6fb6; }
-.definitiva-tag.nova { background: rgba(22, 163, 74, .15); color: #16a34a; }
-.definitiva-tag.cancelada { background: rgba(220, 38, 38, .14); color: #dc2626; }
+.definitiva-tag.nao_prevista { background: rgba(22, 163, 74, .15); color: #16a34a; }
+.definitiva-tag.retirada { background: rgba(220, 38, 38, .14); color: #dc2626; }
 .definitiva-tag.sem_alteracao, .definitiva-tag.mantida { background: rgba(100, 116, 139, .15); color: #64748b; }
 .definitiva-tag.ausente, .definitiva-tag.ambigua { background: rgba(217, 119, 6, .15); color: #d97706; }
 .definitiva-tag.outro_dia, .definitiva-tag.nao_cadastrada, .definitiva-tag.terceirizada, .definitiva-tag.inativa { background: rgba(100, 116, 139, .1); color: #94a3b8; }

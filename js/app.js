@@ -5510,7 +5510,7 @@ const app = {
                 const id = Number(esc.id);
                 const titulo = this._descricaoViagemFrota(esc);
                 const content = `<span class="item-header"><strong>${escHtml(esc.id_rota || 'Rota')}</strong>
-                    <span class="item-status">${escHtml(esc.id_veiculo_db ? 'Veículo reservado' : 'Sem veículo')}</span></span>
+                    <span class="item-status">${escHtml(esc.id_veiculo_db ? 'Veículo reservado' : Number(esc.fora_definitiva) ? 'Fora da definitiva' : 'Sem veículo')}</span></span>
                     <span class="item-meta">${escHtml(esc.motorista_nome || '—')} · ${escHtml(esc.hora_saida_manual || esc.horario_saida || '—')}</span>
                     ${esc.id_veiculo_db ? `<span class="item-meta">Carga ${Number(esc.veiculo_carregamento) || 0}m · Setup ${Number(esc.veiculo_setup) || 0}m</span>` : ''}`;
                 if (editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
@@ -6079,7 +6079,7 @@ const app = {
                 method: 'POST', body: JSON.stringify(this._payloadDefinitiva())});
             this._definitiva.previa = previa;
             corpo.innerHTML = this._htmlDefinitiva(previa, this._definitiva.lido.avisos || []);
-            const util = ['atualizada','nova','cancelada','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
+            const util = ['atualizada','retirada','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
             confirmar.disabled = !util;
             const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = previa.msg;
@@ -6121,13 +6121,13 @@ const app = {
         const c = p.contagens;
         const h = (v) => { if (v == null) return '—'; const m = Math.round(Number(v) * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
         const card = (n, rotulo, cls = '') => `<div class="definitiva-card ${cls}"><strong>${n}</strong><span>${rotulo}</span></div>`;
-        const rotulos = {atualizada: 'Horário atualizado', nova: 'Nova', cancelada: 'Cancelada', sem_alteracao: 'Sem alteração',
+        const rotulos = {atualizada: 'Horário de frota atualizado', nao_prevista: 'Sem viagem no dia', retirada: 'Retirada da frota', sem_alteracao: 'Sem alteração',
             mantida: 'Mantida', ausente: 'Fora do PDF', outro_dia: 'Outro dia', nao_cadastrada: 'Não cadastrada',
             terceirizada: 'Terceirizada', inativa: 'Rota inativa', ambigua: 'Duplicada no dia'};
         let html = `<div class="definitiva-cards">
-            ${card(c.atualizada, 'horários atualizados', c.atualizada ? 'is-ok' : '')}
-            ${card(c.nova, 'viagens novas', c.nova ? 'is-ok' : '')}
-            ${card(c.cancelada + c.ausente, p.cancelar_ausentes ? 'fora do PDF (canceladas)' : 'fora do PDF (mantidas)', (c.cancelada + c.ausente) ? 'is-warn' : '')}
+            ${card(c.atualizada, 'horários de frota atualizados', c.atualizada ? 'is-ok' : '')}
+            ${card(c.nao_prevista, 'rotas sem viagem no dia', c.nao_prevista ? 'is-warn' : '')}
+            ${card(c.retirada + c.ausente, p.cancelar_ausentes ? 'fora do PDF (retiradas da frota)' : 'fora do PDF (mantidas)', (c.retirada + c.ausente) ? 'is-warn' : '')}
             ${card(c.sem_alteracao + c.mantida, 'sem alteração')}
             ${card(c.placas_distribuidas, 'placas distribuídas', c.placas_distribuidas ? 'is-ok' : '')}
             ${card(c.sem_placa, 'viagens sem placa', c.sem_placa ? 'is-bad' : 'is-ok')}
@@ -6135,10 +6135,10 @@ const app = {
         </div>`;
         for (const a of p.avisos || []) html += `<p class="definitiva-alerta is-bad">${escHtml(a)}</p>`;
         for (const a of p.frota.avisos || []) html += `<p class="definitiva-alerta">${escHtml(a)}</p>`;
-        for (const m of p.motoristas || []) html += `<p class="definitiva-alerta">${escHtml(m.msg)}</p>`;
+        html += `<p class="definitiva-detalhe">A definitiva altera somente a programação de veículos. A escala de motoristas continua seguindo o Cadastro de Rotas.</p>`;
         if (avisosLeitura.length) html += `<details><summary class="definitiva-detalhe">${avisosLeitura.length} aviso(s) da leitura do PDF</summary><ul>${avisosLeitura.map(a => `<li>${escHtml(a)}</li>`).join('')}</ul></details>`;
 
-        const ordem = ['nova','atualizada','cancelada','ausente','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
+        const ordem = ['nao_prevista','atualizada','retirada','ausente','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
         const viagens = [...p.viagens].sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.rota).localeCompare(String(b.rota), undefined, {numeric: true}));
         const relevantes = viagens.filter(v => v.situacao !== 'outro_dia');
         const outros = viagens.filter(v => v.situacao === 'outro_dia');
@@ -6152,7 +6152,7 @@ const app = {
             return partes.length ? `<div class="definitiva-detalhe">Lojas: ${escHtml(partes.join(' · '))}</div>` : '';
         };
         html += `<p class="definitiva-secao">Viagens do dia (${relevantes.length})</p>
-            <table class="definitiva-tabela"><thead><tr><th>Rota</th><th>Situação</th><th>Saída</th><th>Duração</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
+            <table class="definitiva-tabela"><thead><tr><th>Rota</th><th>Situação</th><th>Saída (frota)</th><th>Duração (frota)</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
             ${relevantes.map(v => {
                 const saida = v.saida_nova && v.saida_nova !== v.saida_anterior ? `${escHtml(v.saida_anterior || '—')} → <strong>${escHtml(v.saida_nova)}</strong>` : escHtml(v.saida_nova || v.saida_anterior || '—');
                 const dur = v.duracao_nova != null && v.duracao_anterior != null && Math.abs(v.duracao_nova - v.duracao_anterior) >= 0.01

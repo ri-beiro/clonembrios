@@ -312,9 +312,9 @@ class VeiculosController {
 
     /** A alteração cadastral não pode invalidar a programação já atribuída. */
     private function revalidarEscalasDoVeiculo(int $idVeiculo, int $idTipo): void {
-        $ocupFim = OcupacaoVeiculo::fimSql($this->conn instanceof PDO ? $this->conn : null);
+        $ocupFim = OcupacaoVeiculo::fimSql($this->conn instanceof PDO ? $this->conn : null, true);
         $stmt = $this->conn->prepare("SELECT r.*, e.id AS id_escala, e.id_motorista,
-                e.data_escala, e.hora_saida_manual, e.duracao_manual, e.atraso_minutos,
+                e.data_escala, " . ProgramacaoFrota::colunas($this->conn instanceof PDO ? $this->conn : null) . ", e.atraso_minutos,
                 COALESCE(e.hora_saida_snapshot,r.horario_saida) AS horario_saida,
                 COALESCE(e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao_estimada_hs
             FROM escalas_mbescala e

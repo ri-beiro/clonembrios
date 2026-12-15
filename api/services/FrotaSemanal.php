@@ -29,7 +29,7 @@ final class FrotaSemanal
     {
         $fim = $this->fimSemana($inicio);
         $stmt = $this->db->prepare("SELECT e.data_escala AS data, COUNT(*) AS total,
-            SUM(e.id_veiculo IS NULL) AS sem_veiculo
+            SUM(e.id_veiculo IS NULL AND NOT " . ProgramacaoFrota::foraSql($this->db) . ") AS sem_veiculo
             FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
@@ -186,14 +186,16 @@ final class FrotaSemanal
 
     private function calcular(string $inicio, string $fim, bool $segmentado, ?array $cursor, int $limite, bool $otimizar = false, ?callable $gravar = null): array
     {
-        $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $hora = 'COALESCE(' . ProgramacaoFrota::horaSql(($this->db instanceof PDO ? $this->db : null)) . ',e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $duracao = 'COALESCE(' . ProgramacaoFrota::duracaoSql(($this->db instanceof PDO ? $this->db : null)) . ',e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
+        $fora = ProgramacaoFrota::foraSql(($this->db instanceof PDO ? $this->db : null));
         // TIME do MySQL admite horários que não representam hora civil. Mesmo
         // esses registros precisam aparecer em alguma página como pendência.
         $ordemHora = "COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400)";
         $chave = "(e.data_escala,$ordemHora,e.id)";
         $escopo = " FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
-              AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'";
+              AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND NOT $fora";
         $parametros = [$this->cd, $inicio, $fim];
         $preservadas = $this->contar($escopo . ' AND e.id_veiculo IS NOT NULL', $parametros);
         $pendentesSql = $escopo . ' AND e.id_veiculo IS NULL';
@@ -201,7 +203,7 @@ final class FrotaSemanal
         $stmt = $this->db->prepare("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_ajudante,
                 e.atraso_minutos,e.confirmado_pdf,r.is_pernoite,r.situacao,
                 $hora AS hora,
-                COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao"
+                $duracao AS duracao"
             . ($segmentado ? ",$ordemHora AS ordem_hora" : '')
             . $pendentesSql . ($cursor === null ? '' : " AND $chave > (?,?,?)")
             . " ORDER BY e.data_escala,$ordem,e.id LIMIT "
@@ -283,15 +285,17 @@ final class FrotaSemanal
         if (!$this->db->inTransaction()) throw new LogicException('A distribuição da definitiva exige transação ativa.');
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
         if (!$ids) return ['propostas'=>[], 'pendencias'=>[]];
-        $hora = 'COALESCE(e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $hora = 'COALESCE(' . ProgramacaoFrota::horaSql(($this->db instanceof PDO ? $this->db : null)) . ',e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
+        $duracao = 'COALESCE(' . ProgramacaoFrota::duracaoSql(($this->db instanceof PDO ? $this->db : null)) . ',e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
+        $fora = ProgramacaoFrota::foraSql(($this->db instanceof PDO ? $this->db : null));
         $marcas = implode(',', array_fill(0, count($ids), '?'));
         $stmt = $this->db->prepare("SELECT e.id,e.id_rota,e.data_escala,e.status_escala,e.id_motorista,e.id_ajudante,
                 e.atraso_minutos,e.confirmado_pdf,r.is_pernoite,r.situacao,
                 $hora AS hora,
-                COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs) AS duracao
+                $duracao AS duracao
             FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.id IN ($marcas) AND e.status_escala<>'Cancelada' AND e.id_veiculo IS NULL
-              AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
+              AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND NOT $fora
             ORDER BY e.data_escala, COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400), e.id FOR UPDATE");
         $stmt->execute([$this->cd, ...$ids]);
         $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);

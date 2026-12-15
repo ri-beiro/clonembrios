@@ -98,10 +98,10 @@ final class FrotaRepositorio
     {
         if (!$ids) return [];
         $marcadores = self::marcadores($ids);
-        $ocupInicio = OcupacaoVeiculo::inicioSql();
-        $ocupFim = OcupacaoVeiculo::fimSql($this->db instanceof PDO ? $this->db : null);
+        $ocupInicio = OcupacaoVeiculo::inicioSql($this->pdo(), true);
+        $ocupFim = OcupacaoVeiculo::fimSql($this->pdo(), true);
         $canceladas = $historico ? " OR (e.status_escala='Cancelada' AND e.data_escala>=DATE(?) AND e.data_escala<DATE(?))" : '';
-        $stmt = $this->db->prepare(self::escalaSelect() . ", $ocupInicio AS ocupacao_inicio, $ocupFim AS ocupacao_fim
+        $stmt = $this->db->prepare($this->escalaSelect() . ", $ocupInicio AS ocupacao_inicio, $ocupFim AS ocupacao_fim
             FROM escalas_mbescala e
             JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
@@ -137,7 +137,7 @@ final class FrotaRepositorio
         $contagem->execute([$this->cd, $inicio, $fim]);
         $total = (int)$contagem->fetchColumn();
         $pagina = min($pagina, max(1, (int)ceil($total / $limite)));
-        $stmt = $this->db->prepare(self::escalaSelect() . $from . ' ORDER BY e.data_escala, horario_saida, e.id LIMIT ? OFFSET ?');
+        $stmt = $this->db->prepare($this->escalaSelect() . $from . ' ORDER BY e.data_escala, horario_saida, e.id LIMIT ? OFFSET ?');
         $stmt->bindValue(1, $this->cd);
         $stmt->bindValue(2, $inicio);
         $stmt->bindValue(3, $fim);
@@ -148,12 +148,19 @@ final class FrotaRepositorio
             'pagina_pendencias'=>$pagina, 'limite_pendencias'=>$limite];
     }
 
-    private static function escalaSelect(): string
+    private function pdo(): ?PDO
+    {
+        return $this->db instanceof PDO ? $this->db : null;
+    }
+
+    /** Horários da FROTA: a definitiva diária tem prioridade (ProgramacaoFrota). */
+    private function escalaSelect(): string
     {
         return 'SELECT e.id, e.data_escala, e.status_escala, r.id AS id_rota,
             COALESCE(e.hora_saida_snapshot, r.horario_saida) AS horario_saida,
             COALESCE(e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao_estimada_hs,
-            e.hora_saida_manual, e.duracao_manual, e.atraso_minutos,
+            ' . ProgramacaoFrota::colunas($this->pdo()) . ', e.atraso_minutos,
+            ' . ProgramacaoFrota::foraSql($this->pdo()) . ' AS fora_definitiva,
             r.cor AS cor_rota, r.is_restrito, r.is_pernoite,
             m.id AS id_motorista_db, m.nome AS motorista_nome,
             aj.id AS id_ajudante, aj.identificacao AS ajudante_identificacao,
@@ -176,8 +183,8 @@ final class FrotaRepositorio
     /** O chamador deve manter o lock do veículo enquanto identifica impactos e grava. */
     public function impactos(int $idVeiculo, string $inicio, ?string $fim = null): array
     {
-        $ocupInicio = OcupacaoVeiculo::inicioSql();
-        $ocupFim = OcupacaoVeiculo::fimSql($this->db instanceof PDO ? $this->db : null);
+        $ocupInicio = OcupacaoVeiculo::inicioSql($this->pdo(), true);
+        $ocupFim = OcupacaoVeiculo::fimSql($this->pdo(), true);
         $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala,
                 $ocupInicio AS inicio, $ocupFim AS fim,
                 ((e.id_rota IS NOT NULL AND r.id IS NULL) OR (e.id_motorista IS NOT NULL AND m.id IS NULL)
@@ -251,7 +258,7 @@ final class FrotaRepositorio
     {
         $sql = "SELECT e.id, e.data_escala, e.id_rota, e.status_escala, e.id_veiculo AS id_veiculo_db,
                 atual.placa AS veiculo_placa, m.nome AS motorista_nome,
-                e.hora_saida_manual,e.duracao_manual,e.hora_saida_snapshot,e.duracao_snapshot_hs,
+                " . ProgramacaoFrota::colunas($this->pdo()) . ",e.hora_saida_snapshot,e.duracao_snapshot_hs,
                 r.is_pernoite,r.horario_saida,r.duracao_estimada_hs
             FROM escalas_mbescala e
             JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
@@ -307,7 +314,7 @@ final class FrotaRepositorio
     public function utilizacaoSemana(string $inicio,string $fim): array
     {
         if (!$this->db->inTransaction()) throw new LogicException('Utilização exige transação ativa.');
-        $a = OcupacaoVeiculo::inicioSql(); $b = OcupacaoVeiculo::fimSql($this->db instanceof PDO ? $this->db : null);
+        $a = OcupacaoVeiculo::inicioSql($this->pdo(), true); $b = OcupacaoVeiculo::fimSql($this->pdo(), true);
         $final = OcupacaoVeiculo::dataHora($fim . ' 00:00:00')->modify('+1 day')->format('Y-m-d H:i:s');
         $stmt = $this->db->prepare("SELECT e.id_veiculo,$a AS uso_inicio,$b AS uso_fim
             FROM escalas_mbescala e JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
@@ -370,8 +377,8 @@ final class FrotaRepositorio
                 WHERE p.id_veiculo IN ($in) AND p.data_inicio < ? AND p.data_fim > ? FOR UPDATE");
             $stmt->execute([$this->cd,...$ids,$g['b'],$g['a']]);
             foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $id) $ocupados[(int)$id] = 'Veículo com parada no intervalo.';
-            $inicioSql = OcupacaoVeiculo::inicioSql();
-            $fimSql = OcupacaoVeiculo::fimSql($this->db);
+            $inicioSql = OcupacaoVeiculo::inicioSql($this->pdo(), true);
+            $fimSql = OcupacaoVeiculo::fimSql($this->pdo(), true);
             $stmt = $this->db->prepare("SELECT e.id_veiculo FROM escalas_mbescala e
                 LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                 JOIN veiculos_mbescala v ON e.id_veiculo=v.id AND v.sigla_cd=?

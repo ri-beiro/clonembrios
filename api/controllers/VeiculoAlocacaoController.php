@@ -391,7 +391,7 @@ class VeiculoAlocacaoController
     private function viagemTravada(int $idEscala): array
     {
         $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.id_veiculo, e.id_motorista,
-                e.atraso_minutos, e.hora_saida_manual, e.duracao_manual, e.hora_saida_snapshot, e.duracao_snapshot_hs,
+                e.atraso_minutos, " . ProgramacaoFrota::colunas($this->db) . ", e.hora_saida_snapshot, e.duracao_snapshot_hs,
                 r.horario_saida, r.duracao_estimada_hs, v.placa, m.nome AS motorista_nome,
                 t.tempo_carregamento_minutos, t.tempo_setup_minutos
             FROM escalas_mbescala e
