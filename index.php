@@ -1584,7 +1584,14 @@ window.fetch = function(resource, config = {}) {
                     <button class="btn btn-secondary btn-sm" onclick="app.mudarPaginaDiarioVeic(1)"><i class="fa-solid fa-chevron-right"></i></button>
                 </div>
             </div>
-            <button class="btn btn-secondary" onclick="app.fecharGanttDiaVeiculos()"><i class="fa-solid fa-compress"></i> Fechar Timeline Frota</button>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px; max-width:420px">
+                <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end">
+                    <input type="file" id="gantt-dia-veic-definitiva-arquivo" accept=".pdf,application/pdf" style="display:none" onchange="app.receberDefinitivaDia(event)">
+                    <button type="button" class="btn btn-primary" id="gantt-dia-veic-definitiva" style="display:none" onclick="app.selecionarDefinitivaDia()"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Confirmar Definitiva</button>
+                    <button class="btn btn-secondary" onclick="app.fecharGanttDiaVeiculos()"><i class="fa-solid fa-compress"></i> Fechar Timeline Frota</button>
+                </div>
+                <p id="gantt-dia-veic-definitiva-status" role="status" aria-live="polite" style="margin:0; font-size:12px; color:var(--text-muted); text-align:right"></p>
+            </div>
         </div>
         <div class="gantt-dia-scroll">
             <div class="gantt-dia-grid-wrap">
@@ -2346,7 +2353,7 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/app.js?v=98.22.2"></script>
+<script src="js/app.js?v=98.22.3"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>

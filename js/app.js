@@ -5804,7 +5804,46 @@ const app = {
         document.getElementById('gantt-dia-veic-ruler').innerHTML = Array.from({length: 24}, (_, h) =>
             `<div class="gantt-dia-hour-tick"><span>${String(h).padStart(2, '0')}h</span></div>`).join('');
         this.renderizarGanttDiaVeiculos(data, dia, modo);
+        const botaoDefinitiva = document.getElementById('gantt-dia-veic-definitiva');
+        if (botaoDefinitiva) botaoDefinitiva.style.display = modo === 'escala' && this.session?.perfil_acesso === 'admin' ? '' : 'none';
+        const statusDefinitiva = document.getElementById('gantt-dia-veic-definitiva-status');
+        if (statusDefinitiva) statusDefinitiva.textContent = '';
         document.getElementById('modal-gantt-dia-veic').classList.add('open');
+    },
+
+    // Definitiva diária (etapa 1): botão e seleção do PDF do dia aberto na timeline.
+    // A leitura e a conciliação do PDF entram em processarDefinitivaDia().
+    selecionarDefinitivaDia() {
+        if (this.currentGanttDiaVeicModo !== 'escala' || this.session?.perfil_acesso !== 'admin' || !this.currentGanttDiaVeicDt) return;
+        document.getElementById('gantt-dia-veic-definitiva-arquivo')?.click();
+    },
+
+    async receberDefinitivaDia(event) {
+        const input = event?.target;
+        const arquivo = input?.files?.[0];
+        if (input) input.value = '';
+        const dia = this.currentGanttDiaVeicDt;
+        const status = document.getElementById('gantt-dia-veic-definitiva-status');
+        if (!arquivo || !dia) return;
+        const ehPdf = /\.pdf$/i.test(arquivo.name) || arquivo.type === 'application/pdf';
+        if (!ehPdf) {
+            if (status) status.textContent = 'Selecione o PDF da definitiva (arquivo .pdf).';
+            this.showToast('Selecione o PDF da definitiva (arquivo .pdf).', 'error');
+            return;
+        }
+        if (arquivo.size > 20 * 1024 * 1024) {
+            if (status) status.textContent = 'O PDF tem mais de 20 MB.';
+            this.showToast('O PDF tem mais de 20 MB.', 'error');
+            return;
+        }
+        const tamanho = arquivo.size >= 1024 * 1024 ? `${(arquivo.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(arquivo.size / 1024))} KB`;
+        if (status) status.textContent = `PDF selecionado para ${this._formatDateBr(dia)}: ${arquivo.name} (${tamanho}).`;
+        const resultado = await this.processarDefinitivaDia(dia, arquivo);
+        if (status && resultado?.msg) status.textContent += ' ' + resultado.msg;
+    },
+
+    async processarDefinitivaDia(dia, arquivo) {
+        return {status: 'pendente', msg: 'A leitura da definitiva ainda não foi ligada; nada foi alterado na escala.'};
     },
 
     fecharGanttDiaVeiculos() {
