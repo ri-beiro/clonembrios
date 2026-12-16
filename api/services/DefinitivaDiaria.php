@@ -23,6 +23,9 @@ require_once __DIR__ . '/ProgramacaoFrota.php';
  *  - nos dois, com diferenças (lojas, sequência, horários, caixas, saída, duração) → programação de
  *    frota atualizada e recalculada só para o dia; placa anterior preferida, senão redistribuída;
  *  - nos dois, sem diferenças → alocação preservada.
+ * A definitiva é do FATURAMENTO: cada rota é conciliada no dia em que a sua viagem está na escala
+ * (entregas em F+1…F+3), o universo é o das viagens do mesmo dígito de faturamento e vários PDFs do
+ * mesmo faturamento se complementam (planejarDias / noUniverso / rotasAnteriores).
  * Importação COMPLEMENTAR (depois da completa, ou PDF que cobre menos da metade do dia): atualiza,
  * inclui e recupera do stand-by só o que veio; ausência não coloca em stand-by.
  * A escala de motoristas, o cadastro de rotas e os outros dias não são alterados; toda mudança vai
@@ -168,21 +171,23 @@ final class DefinitivaDiaria
         return $this->engine->executarPlanejamentoSerializado(function () use ($dia, $normalizada, $confirmar, $token, $modo, $agora): array {
             $this->db->beginTransaction();
             try {
-                $estado = $this->assinaturaEstado($dia);
-                $tokenAtual = hash('sha256', json_encode(['definitiva-v9824-conciliacao', $this->cd, $dia, $normalizada['viagens'],
-                    $modo, $estado], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+                $plano = $this->planejarDias($normalizada);
+                $estado = $this->assinaturaEstado($plano, $normalizada['faturamento']);
+                $tokenAtual = hash('sha256', json_encode(['definitiva-v9824-faturamento', $this->cd, $dia, $normalizada['viagens'],
+                    $normalizada['faturamento'], $modo, $plano, $estado], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
                 if ($confirmar && !hash_equals($tokenAtual, (string)$token)) {
                     throw new DomainException('A escala do dia mudou desde a prévia. Gere a prévia da definitiva novamente.');
                 }
-                $resultado = $this->executar($dia, $normalizada, $modo, $agora, $confirmar);
+                $resultado = $this->executar($dia, $normalizada, $modo, $agora, $confirmar, $plano);
                 $resultado['token'] = $tokenAtual;
                 if ($confirmar) {
-                    $resultado['versao'] = $this->registrar($dia, $normalizada, $resultado, $agora);
+                    $resultado['versoes'] = $this->registrar($normalizada, $resultado, $agora);
+                    $resultado['versao'] = $resultado['versoes'][$dia] ?? (count($resultado['versoes']) ? max($resultado['versoes']) : null);
                     $this->db->commit();
                 } else {
                     $this->db->rollBack();
                 }
-                unset($resultado['_lojas']);
+                unset($resultado['_lojas'], $resultado['_por_dia']);
                 $resultado['confirmada'] = $confirmar;
                 return $resultado;
             } catch (Throwable $e) {
@@ -285,22 +290,106 @@ final class DefinitivaDiaria
 
     // ───────────────────────── execução ─────────────────────────
 
-    private function assinaturaEstado(string $dia): array
+    private const DIAS_SEMANA = [0 => 'Domingo', 1 => 'Segunda-feira', 2 => 'Terca-feira', 3 => 'Quarta-feira',
+        4 => 'Quinta-feira', 5 => 'Sexta-feira', 6 => 'Sabado'];
+
+    /** Dígito de faturamento do código da rota (CP473M → 4 = quarta; domingo=1 … sábado=7); null se fora do padrão. */
+    public static function digitoFaturamento(string $rota): ?int
     {
-        $d = new DateTimeImmutable($dia);
-        $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.id_motorista, e.id_veiculo,
-                e.hora_saida_manual, e.duracao_manual, e.hora_saida_snapshot, e.duracao_snapshot_hs, e.atraso_minutos
-            FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
-            WHERE e.data_escala BETWEEN ? AND ? AND (e.data_escala=? OR e.id_veiculo IS NOT NULL)
-            ORDER BY e.id FOR UPDATE");
-        $stmt->execute([$this->cd, $d->modify('-2 days')->format('Y-m-d'), $d->modify('+2 days')->format('Y-m-d'), $dia]);
-        $escalas = $stmt->fetchAll(PDO::FETCH_NUM);
-        $frota = $this->db->prepare('SELECT id_escala, hora_saida, duracao, fora_definitiva, somente_frota, paradas_json, caixas_total
-            FROM ' . self::TABELA_FROTA . ' WHERE sigla_cd=? AND data_operacao=? ORDER BY id_escala FOR UPDATE');
-        $frota->execute([$this->cd, $dia]);
-        $versoes = $this->db->prepare('SELECT versao, tipo FROM ' . self::TABELA . ' WHERE sigla_cd=? AND data_operacao=? ORDER BY versao FOR UPDATE');
-        $versoes->execute([$this->cd, $dia]);
-        return [$escalas, $frota->fetchAll(PDO::FETCH_NUM), $versoes->fetchAll(PDO::FETCH_NUM)];
+        return preg_match('/^[A-Z]+([1-7])\d\d[A-Z]?$/D', strtoupper(trim($rota)), $m) ? (int)$m[1] : null;
+    }
+
+    /**
+     * Distribui as rotas do PDF pelos dias operacionais. A definitiva é do FATURAMENTO: as viagens de uma
+     * mesma definitiva ficam em dias diferentes (ex.: faturamento quarta → entregas quinta, sexta e sábado).
+     * Cada rota vai para o dia da sua viagem na escala entre a véspera da 1ª entrega e o dia seguinte à
+     * última; sem viagem, para o dia da semana da rota nesse intervalo.
+     * Universo do faturamento (o que a completa põe em stand-by): viagens próprias dos dias afetados com o
+     * mesmo dígito de faturamento do PDF. Sem o dígito (PDF sem faturamento ou fora do padrão), só quando
+     * a definitiva cai num dia só: todas as viagens próprias desse dia (comportamento por dia).
+     */
+    private function planejarDias(array $entrada): array
+    {
+        $ids = array_column($entrada['viagens'], 'rota');
+        $ini = $fim = null;
+        foreach ($entrada['viagens'] as $v) {
+            $a = (new DateTimeImmutable($v['lojas'][0]['data']))->modify('-1 day')->format('Y-m-d');
+            $b = (new DateTimeImmutable(max(array_column($v['lojas'], 'data'))))->modify('+1 day')->format('Y-m-d');
+            $ini = $ini === null || $a < $ini ? $a : $ini;
+            $fim = $fim === null || $b > $fim ? $b : $fim;
+        }
+        $marcas = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->db->prepare("SELECT UPPER(e.id_rota) AS rota, e.data_escala FROM escalas_mbescala e
+            JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            WHERE e.id_rota IN ($marcas) AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'");
+        $stmt->execute([$this->cd, ...$ids, $ini, $fim]);
+        $viagens = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) $viagens[$r['rota']][] = $r['data_escala'];
+        $stmt = $this->db->prepare("SELECT UPPER(id) AS rota, dia_semana FROM rotas_mbescala WHERE sigla_cd=? AND id IN ($marcas)");
+        $stmt->execute([$this->cd, ...$ids]);
+        $semana = array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'dia_semana', 'rota');
+
+        $diaRota = [];
+        foreach ($entrada['viagens'] as $v) {
+            $l1 = $v['lojas'][0]['data'];
+            $a = (new DateTimeImmutable($l1))->modify('-1 day');
+            $b = (new DateTimeImmutable(max(array_column($v['lojas'], 'data'))))->modify('+1 day');
+            $escolhido = null;
+            foreach ($viagens[$v['rota']] ?? [] as $d) {
+                if ($d < $a->format('Y-m-d') || $d > $b->format('Y-m-d')) continue;
+                $dist = abs((int)(new DateTimeImmutable($l1))->diff(new DateTimeImmutable($d))->format('%r%a'));
+                // Mais perto da 1ª entrega; empate → a mais tarde (pernoite fica no dia da última entrega).
+                if ($escolhido === null || $dist < $escolhido[1] || ($dist === $escolhido[1] && $d > $escolhido[0])) $escolhido = [$d, $dist];
+            }
+            if ($escolhido === null && isset($semana[$v['rota']])) {
+                for ($d = $a; $d <= $b; $d = $d->modify('+1 day')) {
+                    if (self::DIAS_SEMANA[(int)$d->format('w')] === $semana[$v['rota']]) { $escolhido = [$d->format('Y-m-d'), 0]; break; }
+                }
+            }
+            $diaRota[$v['rota']] = $escolhido[0] ?? $l1;
+        }
+        $dias = array_values(array_unique($diaRota));
+        sort($dias);
+
+        $digito = null;
+        if ($entrada['faturamento'] !== null) {
+            $esperado = (int)(new DateTimeImmutable($entrada['faturamento']))->format('w') + 1;
+            $iguais = count(array_filter($ids, static fn($r) => self::digitoFaturamento($r) === $esperado));
+            if ($iguais * 5 >= count($ids) * 4) $digito = $esperado;
+        }
+        return ['dia_rota'=>$diaRota, 'dias'=>$dias, 'digito'=>$digito];
+    }
+
+    /** A viagem faz parte do universo da definitiva (cobertura e stand-by da completa)? */
+    private static function noUniverso(array $e, array $plano): bool
+    {
+        if (ClassificacaoRota::terceirizada($e)) return false;
+        if ($plano['digito'] !== null) return self::digitoFaturamento((string)$e['id_rota']) === $plano['digito'];
+        return count($plano['dias']) === 1;
+    }
+
+    private function assinaturaEstado(array $plano, ?string $faturamento): array
+    {
+        $assinatura = [];
+        foreach ($plano['dias'] as $dia) {
+            $d = new DateTimeImmutable($dia);
+            $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.id_motorista, e.id_veiculo,
+                    e.hora_saida_manual, e.duracao_manual, e.hora_saida_snapshot, e.duracao_snapshot_hs, e.atraso_minutos
+                FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+                WHERE e.data_escala BETWEEN ? AND ? AND (e.data_escala=? OR e.id_veiculo IS NOT NULL)
+                ORDER BY e.id FOR UPDATE");
+            $stmt->execute([$this->cd, $d->modify('-2 days')->format('Y-m-d'), $d->modify('+2 days')->format('Y-m-d'), $dia]);
+            $escalas = $stmt->fetchAll(PDO::FETCH_NUM);
+            $frota = $this->db->prepare('SELECT id_escala, hora_saida, duracao, fora_definitiva, somente_frota, paradas_json, caixas_total
+                FROM ' . self::TABELA_FROTA . ' WHERE sigla_cd=? AND data_operacao=? ORDER BY id_escala FOR UPDATE');
+            $frota->execute([$this->cd, $dia]);
+            $assinatura[$dia] = [$escalas, $frota->fetchAll(PDO::FETCH_NUM)];
+        }
+        $versoes = $this->db->prepare('SELECT data_operacao, versao, tipo FROM ' . self::TABELA . ' WHERE sigla_cd=? AND (faturamento=? OR data_operacao IN ('
+            . implode(',', array_fill(0, count($plano['dias']), '?')) . ')) ORDER BY data_operacao, versao FOR UPDATE');
+        $versoes->execute([$this->cd, $faturamento, ...$plano['dias']]);
+        $assinatura['versoes'] = $versoes->fetchAll(PDO::FETCH_NUM);
+        return $assinatura;
     }
 
     private function escalasDoDia(string $dia): array
@@ -309,7 +398,7 @@ final class DefinitivaDiaria
         $durViagem = 'COALESCE(e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
         $hora = 'COALESCE(' . ProgramacaoFrota::horaSql($this->db) . ',' . substr($horaViagem, 9);
         $dur = 'COALESCE(' . ProgramacaoFrota::duracaoSql($this->db) . ',' . substr($durViagem, 9);
-        $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.status_escala, e.id_motorista, e.id_veiculo, e.atraso_minutos,
+        $stmt = $this->db->prepare("SELECT e.id, e.id_rota, e.data_escala, e.status_escala, e.id_motorista, e.id_veiculo, e.atraso_minutos,
                 e.confirmado_pdf, e.hora_saida_manual, e.duracao_manual,
                 $hora AS hora, $dur AS duracao, $horaViagem AS hora_viagem, $durViagem AS duracao_viagem,
                 " . ProgramacaoFrota::foraSql($this->db) . " AS fora,
@@ -326,24 +415,34 @@ final class DefinitivaDiaria
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    /** Já existe definitiva COMPLETA confirmada para o dia? */
-    private function temCompleta(string $dia): bool
+    /** Já existe definitiva COMPLETA confirmada para o faturamento (ou, sem faturamento, para algum dos dias)? */
+    private function temCompleta(array $plano, ?string $faturamento): bool
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM ' . self::TABELA . " WHERE sigla_cd=? AND data_operacao=? AND tipo='completa' LIMIT 1");
-        $stmt->execute([$this->cd, $dia]);
+        if ($faturamento !== null && $plano['digito'] !== null) {
+            $stmt = $this->db->prepare('SELECT 1 FROM ' . self::TABELA . " WHERE sigla_cd=? AND faturamento=? AND tipo='completa' LIMIT 1");
+            $stmt->execute([$this->cd, $faturamento]);
+            return $stmt->fetchColumn() !== false;
+        }
+        $stmt = $this->db->prepare('SELECT 1 FROM ' . self::TABELA . " WHERE sigla_cd=? AND tipo='completa' AND data_operacao IN ("
+            . implode(',', array_fill(0, count($plano['dias']), '?')) . ') LIMIT 1');
+        $stmt->execute([$this->cd, ...$plano['dias']]);
         return $stmt->fetchColumn() !== false;
     }
 
-    private function executar(string $dia, array $entrada, string $modo, DateTimeImmutable $agora, bool $confirmar): array
+    /** Rotas já recebidas em versões anteriores da mesma definitiva (PDFs que se complementam). */
+    private function rotasAnteriores(?string $faturamento, array $plano): array
+    {
+        if ($faturamento === null || $plano['digito'] === null) return [];
+        $stmt = $this->db->prepare('SELECT DISTINCT UPPER(v.id_rota) FROM ' . self::TABELA_VIAGENS . ' v
+            JOIN ' . self::TABELA . " d ON d.id=v.id_definitiva
+            WHERE d.sigla_cd=? AND d.faturamento=? AND v.situacao IN ('alterada','sem_alteracao','nova','mantida')");
+        $stmt->execute([$this->cd, $faturamento]);
+        return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
+    }
+
+    private function executar(string $diaClicado, array $entrada, string $modo, DateTimeImmutable $agora, bool $confirmar, array $plano): array
     {
         $this->frotaTocadas = [];
-        $this->motivoBase = 'Definitiva de ' . self::br($dia);
-        $escalas = $this->escalasDoDia($dia);
-        $placasAntes = [];
-        foreach ($escalas as $e) $placasAntes[(int)$e['id']] = $e['id_veiculo'] === null ? null : (int)$e['id_veiculo'];
-        $porRota = [];
-        foreach ($escalas as $e) $porRota[strtoupper((string)$e['id_rota'])][] = $e;
-
         $ids = array_column($entrada['viagens'], 'rota');
         $cadastros = [];
         if ($ids) {
@@ -358,24 +457,34 @@ final class DefinitivaDiaria
             throw new InvalidArgumentException('Nenhuma das ' . count($ids) . ' rotas deste PDF (' . implode(', ', array_slice($prefixos, 0, 8))
                 . (count($prefixos) > 8 ? '…' : '') . ') está cadastrada no CD ' . $this->cd . '. Confira se a definitiva é deste CD. Nada foi alterado.');
         }
+        $faturamento = $entrada['faturamento'];
+        $hoje = $agora->format('Y-m-d');
+        $abertos = array_values(array_filter($plano['dias'], static fn($d) => $d >= $hoje));
 
-        // Completa × complementar: só uma definitiva que cobre a maior parte do dia substitui a programação.
+        // Completa × complementar: só a definitiva que cobre a maior parte do seu universo substitui a programação.
+        // Rotas de versões anteriores do mesmo faturamento contam como presentes (PDFs que se complementam).
         $avisos = [];
-        $rotasPdf = array_fill_keys($ids, true);
-        $proprias = array_values(array_filter($escalas, static fn($e) => !ClassificacaoRota::terceirizada($e)));
-        $cobertas = count(array_filter($proprias, static fn($e) => isset($rotasPdf[strtoupper((string)$e['id_rota'])])));
-        $cobreDia = !$proprias || $cobertas * 2 >= count($proprias);
+        $presentes = array_fill_keys($ids, true) + $this->rotasAnteriores($faturamento, $plano);
+        $escalasPorDia = [];
+        foreach ($abertos as $d) $escalasPorDia[$d] = $this->escalasDoDia($d);
+        $universo = [];
+        foreach ($escalasPorDia as $lista) foreach ($lista as $e) if (self::noUniverso($e, $plano)) $universo[] = $e;
+        $cobertas = count(array_filter($universo, static fn($e) => isset($presentes[strtoupper((string)$e['id_rota'])])));
+        $cobre = $universo && $cobertas * 2 >= count($universo);
+        $alvo = $plano['digito'] !== null ? 'viagens do faturamento ' . self::br((string)$faturamento)
+            : (count($plano['dias']) === 1 ? 'viagens do dia' : 'viagens');
+        $avisoCobertura = $universo
+            ? "O PDF cobre só {$cobertas} de " . count($universo) . " {$alvo}: tratado como COMPLEMENTAR (nenhuma rota vai para stand-by)."
+            : 'Não foi possível identificar o faturamento das rotas deste PDF: tratado como COMPLEMENTAR (nenhuma rota vai para stand-by).';
         if ($modo === 'complementar') {
             $tipo = 'complementar';
         } elseif ($modo === 'completa') {
-            $tipo = $cobreDia ? 'completa' : 'complementar';
-            if (!$cobreDia) $avisos[] = "O PDF cobre só {$cobertas} de " . count($proprias) . ' viagens do dia: tratado como COMPLEMENTAR (nenhuma rota foi para stand-by).';
+            $tipo = $cobre ? 'completa' : 'complementar';
+            if (!$cobre) $avisos[] = $avisoCobertura;
         } else {
-            $jaTemCompleta = $this->temCompleta($dia);
-            $tipo = !$jaTemCompleta && $cobreDia ? 'completa' : 'complementar';
-            if (!$jaTemCompleta && !$cobreDia) {
-                $avisos[] = "O PDF cobre só {$cobertas} de " . count($proprias) . ' viagens do dia: tratado como COMPLEMENTAR (nenhuma rota vai para stand-by).';
-            }
+            $jaTemCompleta = $this->temCompleta($plano, $faturamento);
+            $tipo = !$jaTemCompleta && $cobre ? 'completa' : 'complementar';
+            if (!$jaTemCompleta && !$cobre) $avisos[] = $avisoCobertura;
         }
 
         $metricas = $this->metricas($entrada['viagens']);
@@ -391,20 +500,118 @@ final class DefinitivaDiaria
         $siglasCad = [];
         foreach ($paradasCad as $lista) foreach ($lista as $pc) if (is_array($pc) && isset($pc['sigla'])) $siglasCad[] = strtoupper(trim((string)$pc['sigla']));
         $lojasCadastro = $this->cadastroLojas($entrada['viagens'], $siglasCad);
+        $ctx = ['cadastros'=>$cadastros, 'metricas'=>$metricas, 'paradasCad'=>$paradasCad, 'metricasCad'=>$metricasCad,
+            'lojasCadastro'=>$lojasCadastro, 'presentes'=>$presentes, 'plano'=>$plano, 'tipo'=>$tipo, 'agora'=>$agora];
+
+        $itens = $standby = $placasAntes = $finais = $porDia = [];
+        $frota = ['removidas'=>[], 'avisos'=>[], 'pendencias_motivo'=>[]];
+        foreach ($plano['dias'] as $dia) {
+            $viagensDia = array_values(array_filter($entrada['viagens'], static fn($v) => $plano['dia_rota'][$v['rota']] === $dia));
+            if ($dia < $hoje) {
+                foreach ($viagensDia as $v) {
+                    $itens[] = self::itemBase($v, $dia) + ['situacao'=>'outro_dia', 'motivo'=>'Dia ' . self::br($dia) . ' já encerrado: a definitiva não altera dias passados.'];
+                }
+                continue;
+            }
+            $this->motivoBase = 'Definitiva ' . ($faturamento !== null ? 'do faturamento ' . self::br($faturamento) . ', dia ' : 'de ') . self::br($dia);
+            $r = $this->conciliarDia($dia, $viagensDia, $escalasPorDia[$dia], $ctx);
+            $porDia[$dia] = $r;
+            array_push($itens, ...$r['itens']);
+            array_push($standby, ...$r['standby']);
+            $placasAntes += $r['placas_antes'];
+            $finais += $r['finais'];
+            array_push($frota['removidas'], ...$r['frota']['removidas']);
+            array_push($frota['avisos'], ...$r['frota']['avisos']);
+            $frota['pendencias_motivo'] += $r['frota']['pendencias_motivo'];
+        }
+
+        $resumo = $this->resumir($itens, $standby, $placasAntes, $finais, $frota, $plano);
+        foreach ($porDia as $dia => &$r) {
+            $r['resumo'] = $this->resumir($r['itens'], $r['standby'], $r['placas_antes'], $r['finais'], $r['frota'], $plano);
+        }
+        unset($r);
+        $contagens = $resumo['contagens'];
+        if ($tipo === 'completa' && $universo && count($standby) * 2 > count($universo)) {
+            $avisos[] = 'Mais da metade das viagens da definitiva não consta no PDF. Confira o arquivo antes de confirmar.';
+        }
+        if ($contagens['alterada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['nova'] + $contagens['nao_prevista'] === 0) {
+            $avisos[] = 'Nenhuma rota do PDF tem viagem a programar' . ($abertos ? '.' : ': todos os dias da definitiva já foram encerrados.');
+        }
+        if (count($plano['dias']) > 1 || $plano['dias'] !== [$diaClicado]) {
+            array_unshift($avisos, 'Definitiva' . ($faturamento !== null ? ' do faturamento ' . self::br($faturamento) : '') . ': viagens de '
+                . implode(', ', array_map(static fn($d) => self::br($d), $plano['dias'])) . ' conciliadas no dia em que estão na escala.');
+        }
+        $avisos = array_values(array_unique(array_merge($avisos, $frota['avisos'])));
+
+        return [
+            'status' => 'sucesso', 'dia' => $diaClicado, 'dias' => $plano['dias'], 'arquivo' => $entrada['arquivo']['nome'],
+            'faturamento' => $faturamento, 'tipo' => $tipo, 'modo' => $modo,
+            'contagens' => $contagens, 'motivos' => $resumo['motivos'], 'standby' => $standby, 'avisos' => $avisos,
+            'viagens' => array_map(static function (array $i): array { unset($i['_lojas']); return $i; }, $itens),
+            'frota' => $resumo['frota'], 'motoristas' => [],
+            '_lojas' => array_column(array_filter($itens, fn($i) => isset($i['_lojas'])), '_lojas', 'rota'),
+            '_por_dia' => $porDia,
+            'msg' => self::mensagem($tipo, $contagens, $confirmar),
+        ];
+    }
+
+    private static function itemBase(array $v, string $dia): array
+    {
+        return ['rota'=>$v['rota'], 'dia'=>$dia, 'id_escala'=>null, 'situacao'=>null, 'motivo'=>null, 'motivos'=>[], 'avisos'=>[],
+            'lojas'=>count($v['lojas']), 'caixas'=>array_sum(array_map(fn($l) => (int)($l['caixas'] ?? 0), $v['lojas'])),
+            'primeira_entrega'=>$v['lojas'][0]['data'] . ' ' . $v['lojas'][0]['hora'],
+            'carregamento_pdf'=>$v['carregamento'], 'tipo_veiculo_pdf'=>$v['tipo_veiculo'],
+            'saida_anterior'=>null, 'duracao_anterior'=>null, 'saida_nova'=>null, 'duracao_nova'=>null,
+            'placa'=>null, 'motorista'=>null, 'diferencas'=>null, 'recuperada'=>false, '_lojas'=>$v['lojas']];
+    }
+
+    /** Contagens e indicadores de frota sobre as viagens da definitiva (universo + tocadas), sem stand-by. */
+    private function resumir(array $itens, array $standby, array $placasAntes, array $finais, array $frota, array $plano): array
+    {
+        $tocadas = [];
+        foreach ($itens as $i) if ($i['id_escala']) $tocadas[(int)$i['id_escala']] = true;
+        $daDefinitiva = array_filter($finais, static fn($e, $id) => isset($tocadas[$id]) || self::noUniverso($e, $plano), ARRAY_FILTER_USE_BOTH);
+        $indicadores = $this->indicadoresFrota($placasAntes, $daDefinitiva, $frota['pendencias_motivo']);
+        $f = ['removidas'=>$frota['removidas'], 'avisos'=>$frota['avisos']] + $indicadores;
+        $contagens = array_fill_keys(['alterada','sem_alteracao','nova','mantida','standby','outro_dia','nao_cadastrada',
+            'terceirizada','inativa','ambigua','nao_prevista'], 0);
+        foreach ($itens as $i) $contagens[$i['situacao']] = ($contagens[$i['situacao']] ?? 0) + 1;
+        $consolidadas = array_filter($daDefinitiva, static fn($e) => !(int)$e['fora'] && !ClassificacaoRota::terceirizada($e));
+        $com = count(array_filter($consolidadas, static fn($e) => $e['id_veiculo'] !== null));
+        $contagens['standby'] = count($standby);
+        $contagens['total_definitiva'] = count($consolidadas);
+        $contagens['com_placa'] = $com;
+        $contagens['pendentes'] = count($consolidadas) - $com;
+        $contagens['cobertura'] = round($com * 100 / max(1, count($consolidadas)), 1);
+        $contagens['preservadas'] = $f['preservadas'];
+        $contagens['realocadas'] = count($f['realocadas']);
+        $contagens['distribuidas'] = count($f['distribuidas']);
+        $contagens['liberadas'] = count($f['liberadas']);
+        $contagens['recuperadas'] = count(array_filter($itens, static fn($i) => $i['recuperada']));
+        $motivos = [];
+        foreach ($itens as $i) foreach ($i['motivos'] as $m) $motivos[$m] = ($motivos[$m] ?? 0) + 1;
+        ksort($motivos);
+        return ['contagens'=>$contagens, 'motivos'=>$motivos, 'frota'=>$f];
+    }
+
+    /** Conciliação de um dia operacional com as rotas da definitiva que têm viagem (ou entram) nele. */
+    private function conciliarDia(string $dia, array $viagens, array $escalas, array $ctx): array
+    {
+        ['cadastros'=>$cadastros, 'metricas'=>$metricas, 'paradasCad'=>$paradasCad, 'metricasCad'=>$metricasCad,
+            'lojasCadastro'=>$lojasCadastro, 'presentes'=>$presentes, 'plano'=>$plano, 'tipo'=>$tipo, 'agora'=>$agora] = $ctx;
+        $placasAntes = [];
+        foreach ($escalas as $e) $placasAntes[(int)$e['id']] = $e['id_veiculo'] === null ? null : (int)$e['id_veiculo'];
+        $porRota = [];
+        foreach ($escalas as $e) $porRota[strtoupper((string)$e['id_rota'])][] = $e;
 
         $itens = [];
         $vistas = [];
         $standby = [];
         $tocadas = [];
-        foreach ($entrada['viagens'] as $v) {
+        foreach ($viagens as $v) {
             $rota = $v['rota'];
             $cad = $cadastros[$rota] ?? null;
-            $item = ['rota'=>$rota, 'id_escala'=>null, 'situacao'=>null, 'motivo'=>null, 'motivos'=>[], 'avisos'=>[],
-                'lojas'=>count($v['lojas']), 'caixas'=>array_sum(array_map(fn($l) => (int)($l['caixas'] ?? 0), $v['lojas'])),
-                'primeira_entrega'=>$v['lojas'][0]['data'] . ' ' . $v['lojas'][0]['hora'],
-                'carregamento_pdf'=>$v['carregamento'], 'tipo_veiculo_pdf'=>$v['tipo_veiculo'],
-                'saida_anterior'=>null, 'duracao_anterior'=>null, 'saida_nova'=>null, 'duracao_nova'=>null,
-                'placa'=>null, 'motorista'=>null, 'diferencas'=>null, 'recuperada'=>false, '_lojas'=>$v['lojas']];
+            $item = self::itemBase($v, $dia);
             if ($cad === null) {
                 $item['situacao'] = 'nao_cadastrada';
                 $item['motivo'] = 'Rota não cadastrada neste CD: sem vínculos de frota para incluí-la. Cadastre a rota.';
@@ -500,14 +707,7 @@ final class DefinitivaDiaria
                 $itens[] = $item;
                 continue;
             }
-            // Sem viagem no dia: pertence a este dia somente se a saída cai nele.
-            $saidaDia = $tempos['ok'] && !$tempos['pernoite'] ? $tempos['saida_dt']->format('Y-m-d') : $v['lojas'][0]['data'];
-            if ($saidaDia !== $dia) {
-                $item['situacao'] = 'outro_dia';
-                $item['motivo'] = 'Saída em ' . self::br($saidaDia) . ' (não pertence a este dia).';
-                $itens[] = $item;
-                continue;
-            }
+            // Sem viagem: o dia veio do planejamento (dia da semana da rota no intervalo das entregas).
             $proj = self::projetar((string)$cad['horario_saida'], (float)$cad['duracao_estimada_hs'], $tempos, $tCad, $dia);
             $saidaNova = OcupacaoVeiculo::dataHora($dia . ' ' . ($proj['ok'] ? $proj['hora'] : (string)$cad['horario_saida']));
             if ($saidaNova !== null && $saidaNova <= $agora) {
@@ -540,10 +740,12 @@ final class DefinitivaDiaria
             $itens[] = $item;
         }
 
-        // Viagens do dia ausentes do PDF: só a definitiva COMPLETA as coloca em stand-by.
+        // Viagens da definitiva ausentes do PDF (e das versões anteriores do mesmo faturamento):
+        // só a COMPLETA as coloca em stand-by; viagens de outros faturamentos nunca.
         foreach ($escalas as $e) {
-            if (isset($vistas[(int)$e['id']]) || ClassificacaoRota::terceirizada($e) || $tipo !== 'completa') continue;
-            $item = ['rota'=>$e['id_rota'], 'id_escala'=>(int)$e['id'], 'situacao'=>'standby', 'motivo'=>null, 'motivos'=>['ausencia'],
+            if ($tipo !== 'completa' || isset($vistas[(int)$e['id']]) || !self::noUniverso($e, $plano)
+                || isset($presentes[strtoupper((string)$e['id_rota'])])) continue;
+            $item = ['rota'=>$e['id_rota'], 'dia'=>$dia, 'id_escala'=>(int)$e['id'], 'situacao'=>'standby', 'motivo'=>null, 'motivos'=>['ausencia'],
                 'avisos'=>[], 'saida_anterior'=>substr((string)$e['hora'], 0, 5), 'duracao_anterior'=>(float)$e['duracao'],
                 'saida_nova'=>null, 'duracao_nova'=>null, 'placa'=>$e['placa'], 'motorista'=>$e['motorista'], 'lojas'=>null, 'caixas'=>null,
                 'diferencas'=>null, 'recuperada'=>false];
@@ -560,9 +762,10 @@ final class DefinitivaDiaria
             $itens[] = $item;
         }
 
-        $frota = $this->resolverFrota($dia, $agora, $tipo, $tocadas);
+        $elegiveis = array_map(static fn($e) => (int)$e['id'], array_filter($escalas, static fn($e) => self::noUniverso($e, $plano)));
+        $frota = $this->resolverFrota($dia, $agora, $tipo, $tocadas, $elegiveis);
 
-        // Placa/motorista finais e indicadores da programação consolidada do dia (sem stand-by).
+        // Placa/motorista finais da programação consolidada do dia.
         $finais = [];
         foreach ($this->escalasDoDia($dia) as $e) $finais[(int)$e['id']] = $e;
         foreach ($itens as &$i) {
@@ -571,45 +774,7 @@ final class DefinitivaDiaria
             $i['motorista_final'] = $f && !(int)$f['somente_frota'] ? $f['motorista'] : null;
         }
         unset($i);
-        $frota += $this->indicadoresFrota($placasAntes, $finais, $frota['pendencias_motivo']);
-        unset($frota['pendencias_motivo']);
-
-        $contagens = array_fill_keys(['alterada','sem_alteracao','nova','mantida','standby','outro_dia','nao_cadastrada',
-            'terceirizada','inativa','ambigua','nao_prevista'], 0);
-        foreach ($itens as $i) $contagens[$i['situacao']] = ($contagens[$i['situacao']] ?? 0) + 1;
-        $consolidadas = array_filter($finais, static fn($e) => !(int)$e['fora'] && !ClassificacaoRota::terceirizada($e));
-        $com = count(array_filter($consolidadas, static fn($e) => $e['id_veiculo'] !== null));
-        $contagens['standby'] = count($standby);
-        $contagens['total_definitiva'] = count($consolidadas);
-        $contagens['com_placa'] = $com;
-        $contagens['pendentes'] = count($consolidadas) - $com;
-        $contagens['cobertura'] = round($com * 100 / max(1, count($consolidadas)), 1);
-        $contagens['preservadas'] = $frota['preservadas'];
-        $contagens['realocadas'] = count($frota['realocadas']);
-        $contagens['distribuidas'] = count($frota['distribuidas']);
-        $contagens['liberadas'] = count($frota['liberadas']);
-        $contagens['recuperadas'] = count(array_filter($itens, static fn($i) => $i['recuperada']));
-        $motivos = [];
-        foreach ($itens as $i) foreach ($i['motivos'] as $m) $motivos[$m] = ($motivos[$m] ?? 0) + 1;
-        ksort($motivos);
-
-        if ($tipo === 'completa' && $proprias && count($standby) * 2 > count($proprias)) {
-            $avisos[] = 'Mais da metade das viagens do dia não consta no PDF. Confira se a definitiva é deste dia antes de confirmar.';
-        }
-        if ($contagens['alterada'] + $contagens['sem_alteracao'] + $contagens['mantida'] + $contagens['nova'] + $contagens['nao_prevista'] === 0) {
-            $avisos[] = 'Nenhuma rota do PDF pertence a este dia.';
-        }
-        $avisos = array_merge($avisos, $frota['avisos']);
-
-        return [
-            'status' => 'sucesso', 'dia' => $dia, 'arquivo' => $entrada['arquivo']['nome'],
-            'faturamento' => $entrada['faturamento'], 'tipo' => $tipo, 'modo' => $modo,
-            'contagens' => $contagens, 'motivos' => $motivos, 'standby' => $standby, 'avisos' => $avisos,
-            'viagens' => array_map(static function (array $i): array { unset($i['_lojas']); return $i; }, $itens),
-            'frota' => $frota, 'motoristas' => [],
-            '_lojas' => array_column(array_filter($itens, fn($i) => isset($i['_lojas'])), '_lojas', 'rota'),
-            'msg' => self::mensagem($tipo, $contagens, $confirmar),
-        ];
+        return ['itens'=>$itens, 'standby'=>$standby, 'placas_antes'=>$placasAntes, 'finais'=>$finais, 'frota'=>$frota];
     }
 
     /** Códigos de mudança de lojas/caixas da definitiva em relação ao cadastro. */
@@ -850,7 +1015,7 @@ final class DefinitivaDiaria
     private function recuperarStandby(array $e, string $dia): void
     {
         $this->db->prepare('UPDATE ' . self::TABELA_FROTA . ' SET fora_definitiva=0, atualizado_em=NOW() WHERE id_escala=?')->execute([(int)$e['id']]);
-        $this->frotaTocadas[(int)$e['id']] = true;
+        $this->frotaTocadas[(int)$e['id']] = $dia;
         $this->engine->registrarAuditoria((int)$e['id'], $this->usuario, $this->username, 'recuperou_standby', [], [],
             $this->motivoBase . ': rota voltou na definitiva; recuperada do stand-by.');
     }
@@ -869,8 +1034,8 @@ final class DefinitivaDiaria
                 VALUES (?,?,?,1,NOW())
             ON DUPLICATE KEY UPDATE atualizado_em=IF(fora_definitiva=1, atualizado_em, VALUES(atualizado_em)), fora_definitiva=1')
             ->execute([$id, $this->cd, $dia]);
-        $this->frotaTocadas[$id] = true;
-        return ['id_escala'=>$id, 'rota'=>(string)$e['id_rota'], 'motivo'=>$motivo, 'placa_liberada'=>$e['placa'] ?? null,
+        $this->frotaTocadas[$id] = $dia;
+        return ['id_escala'=>$id, 'rota'=>(string)$e['id_rota'], 'dia'=>$dia, 'motivo'=>$motivo, 'placa_liberada'=>$e['placa'] ?? null,
             'ja_estava'=>$jaEstava];
     }
 
@@ -917,16 +1082,16 @@ final class DefinitivaDiaria
                 duracao=VALUES(duracao), fora_definitiva=0, somente_frota=VALUES(somente_frota), paradas_json=VALUES(paradas_json),
                 caixas_total=VALUES(caixas_total), atualizado_em=VALUES(atualizado_em)')
             ->execute([$id, $this->cd, $dia, $hora, $duracao, $somente, $paradas, $caixas]);
-        $this->frotaTocadas[$id] = true;
+        $this->frotaTocadas[$id] = $dia;
     }
 
     /**
      * 1) Sobreposições de placa criadas pelos novos horários: só viagens DESTE dia perdem a placa
      *    (viagens de outros dias e já iniciadas nunca perdem); entre duas do dia, a que começa depois.
-     * 2) Distribuição automática das viagens sem placa (completa: todas do dia; complementar: as do PDF).
+     * 2) Distribuição automática das viagens sem placa (completa: as da definitiva no dia; complementar: as do PDF).
      * 3) Se ainda houver pendentes: redistribuição das placas do dia quando isso aumenta a cobertura.
      */
-    private function resolverFrota(string $dia, DateTimeImmutable $agora, string $tipo, array $tocadas): array
+    private function resolverFrota(string $dia, DateTimeImmutable $agora, string $tipo, array $tocadas, array $elegiveis): array
     {
         $agoraTxt = $agora->format('Y-m-d H:i:s');
         $d = new DateTimeImmutable($dia);
@@ -966,7 +1131,7 @@ final class DefinitivaDiaria
         }
         $semPlaca = array_map(fn($e) => (int)$e['id'], array_filter($this->escalasDoDia($dia),
             fn($e) => $e['id_veiculo'] === null && !(int)$e['fora'] && !ClassificacaoRota::terceirizada($e)));
-        $alvo = $tipo === 'completa' ? $semPlaca
+        $alvo = $tipo === 'completa' ? array_values(array_intersect($semPlaca, array_merge($elegiveis, $tocadas)))
             : array_values(array_intersect($semPlaca, array_merge($tocadas, array_column($removidas, 'id_escala'))));
         $dist = $this->semanal->distribuirEscalas($alvo);
         $motivosPendencia = [];
@@ -1046,7 +1211,7 @@ final class DefinitivaDiaria
         foreach ($finais as $id => $e) {
             $de = $antes[$id] ?? null;
             $para = $e['id_veiculo'] === null ? null : (int)$e['id_veiculo'];
-            $base = ['id_escala'=>$id, 'rota'=>$e['id_rota']];
+            $base = ['id_escala'=>$id, 'rota'=>$e['id_rota'], 'dia'=>$e['data_escala'] ?? null];
             if ((int)$e['fora'] || ClassificacaoRota::terceirizada($e)) {
                 if ($de !== null && $para === null) $liberadas[] = $base + ['placa'=>$this->placa($de), 'motivo'=>'stand-by'];
                 continue;
@@ -1068,38 +1233,44 @@ final class DefinitivaDiaria
         return (string)($stmt->fetchColumn() ?: $id);
     }
 
-    private function registrar(string $dia, array $entrada, array &$resultado, DateTimeImmutable $agora): int
+    /** Uma versão por dia operacional afetado, com as rotas daquele dia e o faturamento da definitiva. */
+    private function registrar(array $entrada, array &$resultado, DateTimeImmutable $agora): array
     {
-        $stmt = $this->db->prepare('SELECT COALESCE(MAX(versao),0) FROM ' . self::TABELA . ' WHERE sigla_cd=? AND data_operacao=? FOR UPDATE');
-        $stmt->execute([$this->cd, $dia]);
-        $versao = (int)$stmt->fetchColumn() + 1;
         $lojas = $resultado['_lojas'];
-        unset($resultado['_lojas']);
-        $resumo = ['tipo'=>$resultado['tipo'], 'contagens'=>$resultado['contagens'], 'motivos'=>$resultado['motivos'],
-            'standby'=>$resultado['standby'], 'frota'=>$resultado['frota'], 'avisos'=>$resultado['avisos']];
-        $this->db->prepare('INSERT INTO ' . self::TABELA . ' (sigla_cd, data_operacao, versao, tipo, arquivo_nome, arquivo_hash, faturamento,
-                cancelou_ausentes, resumo_json, id_usuario, username, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$this->cd, $dia, $versao, $resultado['tipo'], $entrada['arquivo']['nome'], $entrada['arquivo']['hash'], $entrada['faturamento'],
-                $resultado['tipo'] === 'completa' ? 1 : 0, json_encode($resumo, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-                $this->usuario, $this->username, $agora->format('Y-m-d H:i:s')]);
-        $idDefinitiva = (int)$this->db->lastInsertId();
-        if ($this->frotaTocadas) {
-            $ids = array_keys($this->frotaTocadas);
-            $this->db->prepare('UPDATE ' . self::TABELA_FROTA . ' SET id_definitiva=? WHERE id_escala IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')
-                ->execute([$idDefinitiva, ...$ids]);
+        $versoes = [];
+        foreach ($resultado['_por_dia'] as $dia => $r) {
+            $stmt = $this->db->prepare('SELECT COALESCE(MAX(versao),0) FROM ' . self::TABELA . ' WHERE sigla_cd=? AND data_operacao=? FOR UPDATE');
+            $stmt->execute([$this->cd, $dia]);
+            $versao = (int)$stmt->fetchColumn() + 1;
+            $resumo = ['tipo'=>$resultado['tipo'], 'faturamento'=>$resultado['faturamento'], 'dias'=>$resultado['dias'],
+                'contagens'=>$r['resumo']['contagens'], 'motivos'=>$r['resumo']['motivos'],
+                'standby'=>$r['standby'], 'frota'=>$r['resumo']['frota'], 'avisos'=>$resultado['avisos']];
+            $this->db->prepare('INSERT INTO ' . self::TABELA . ' (sigla_cd, data_operacao, versao, tipo, arquivo_nome, arquivo_hash, faturamento,
+                    cancelou_ausentes, resumo_json, id_usuario, username, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$this->cd, $dia, $versao, $resultado['tipo'], $entrada['arquivo']['nome'], $entrada['arquivo']['hash'], $entrada['faturamento'],
+                    $resultado['tipo'] === 'completa' ? 1 : 0, json_encode($resumo, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                    $this->usuario, $this->username, $agora->format('Y-m-d H:i:s')]);
+            $idDefinitiva = (int)$this->db->lastInsertId();
+            $versoes[$dia] = $versao;
+            $ids = array_keys(array_filter($this->frotaTocadas, static fn($d) => $d === $dia));
+            if ($ids) {
+                $this->db->prepare('UPDATE ' . self::TABELA_FROTA . ' SET id_definitiva=? WHERE id_escala IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')
+                    ->execute([$idDefinitiva, ...$ids]);
+            }
+            $ins = $this->db->prepare('INSERT INTO ' . self::TABELA_VIAGENS . ' (id_definitiva, id_escala, id_rota, situacao,
+                    hora_saida_anterior, duracao_anterior, hora_saida_nova, duracao_nova, carregamento_pdf, tipo_veiculo_pdf,
+                    caixas_total, lojas_json, detalhes_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            foreach ($resultado['viagens'] as $v) {
+                if (($v['dia'] ?? null) !== $dia) continue;
+                $ins->execute([$idDefinitiva, $v['id_escala'], mb_substr((string)$v['rota'], 0, 50), $v['situacao'],
+                    $v['saida_anterior'], $v['duracao_anterior'], $v['saida_nova'], $v['duracao_nova'],
+                    $v['carregamento_pdf'] ?? null, $v['tipo_veiculo_pdf'] ?? null, $v['caixas'],
+                    isset($lojas[$v['rota']]) ? json_encode($lojas[$v['rota']], JSON_UNESCAPED_UNICODE) : null,
+                    json_encode(['motivo'=>$v['motivo'], 'motivos'=>$v['motivos'], 'avisos'=>$v['avisos'], 'diferencas'=>$v['diferencas'] ?? null,
+                        'recuperada'=>$v['recuperada'] ?? false, 'placa_final'=>$v['placa_final'] ?? null], JSON_UNESCAPED_UNICODE)]);
+            }
         }
-        $ins = $this->db->prepare('INSERT INTO ' . self::TABELA_VIAGENS . ' (id_definitiva, id_escala, id_rota, situacao,
-                hora_saida_anterior, duracao_anterior, hora_saida_nova, duracao_nova, carregamento_pdf, tipo_veiculo_pdf,
-                caixas_total, lojas_json, detalhes_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        foreach ($resultado['viagens'] as $v) {
-            $ins->execute([$idDefinitiva, $v['id_escala'], mb_substr((string)$v['rota'], 0, 50), $v['situacao'],
-                $v['saida_anterior'], $v['duracao_anterior'], $v['saida_nova'], $v['duracao_nova'],
-                $v['carregamento_pdf'] ?? null, $v['tipo_veiculo_pdf'] ?? null, $v['caixas'],
-                isset($lojas[$v['rota']]) ? json_encode($lojas[$v['rota']], JSON_UNESCAPED_UNICODE) : null,
-                json_encode(['motivo'=>$v['motivo'], 'motivos'=>$v['motivos'], 'avisos'=>$v['avisos'], 'diferencas'=>$v['diferencas'] ?? null,
-                    'recuperada'=>$v['recuperada'] ?? false, 'placa_final'=>$v['placa_final'] ?? null], JSON_UNESCAPED_UNICODE)]);
-        }
-        return $versao;
+        return $versoes;
     }
 
     private static function br(string $dia): string

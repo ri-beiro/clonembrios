@@ -47,7 +47,8 @@ if (!PDF || !DIA) { console.error('SKIP: defina DEFINITIVA_PDF e DEFINITIVA_DIA 
     await p.waitForSelector('#modal-definitiva.open', { timeout: 60000 }).catch(() => {});
     await p.waitForFunction(() => document.querySelector('#definitiva-corpo .definitiva-indicadores, #definitiva-corpo .definitiva-alerta'), null, { timeout: 90000 }).catch(() => {});
     ok(await p.locator('#modal-definitiva.open').count() === 1, '6. importação abre a prévia da definitiva');
-    ok((await p.locator('#definitiva-titulo').innerText()).includes(DIA.slice(8, 10) + '/' + DIA.slice(5, 7)), '7. prévia é do dia do cabeçalho clicado');
+    const titulo = await p.locator('#definitiva-titulo').innerText();
+    ok(titulo.includes(DIA.slice(8, 10) + '/' + DIA.slice(5, 7)) || /faturamento \d\d\/\d\d/.test(titulo), '7. prévia identifica o dia ou o faturamento da definitiva');
     ok(await p.locator('#definitiva-corpo .definitiva-indicadores').count() === 1, '8. prévia calculada (indicadores em colunas)');
     ok(await diaAberto() === 0, '9. visualização de horários continua fechada durante a prévia');
     await p.click('#modal-definitiva button[onclick*="fecharDefinitiva"]').catch(() => p.evaluate(() => app.fecharDefinitiva()));

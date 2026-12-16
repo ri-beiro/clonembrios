@@ -5977,49 +5977,101 @@ const app = {
 
     async receberDefinitivaDia(event) {
         const input = event?.target;
-        const arquivo = input?.files?.[0];
+        const arquivos = Array.from(input?.files || []);
         if (input) input.value = '';
         const dia = this._definitivaDiaSelecionado;
+        if (!arquivos.length || !dia || !this._validarArquivosDefinitiva(arquivos)) return;
         const status = document.getElementById('frota-definitiva-status');
-        if (!arquivo || !dia) return;
-        const ehPdf = /\.pdf$/i.test(arquivo.name) || arquivo.type === 'application/pdf';
-        if (!ehPdf) {
-            if (status) status.textContent = 'Selecione o PDF da definitiva (arquivo .pdf).';
-            this.showToast('Selecione o PDF da definitiva (arquivo .pdf).', 'error');
-            return;
-        }
-        if (arquivo.size > 20 * 1024 * 1024) {
-            if (status) status.textContent = 'O PDF tem mais de 20 MB.';
-            this.showToast('O PDF tem mais de 20 MB.', 'error');
-            return;
-        }
-        const tamanho = arquivo.size >= 1024 * 1024 ? `${(arquivo.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(arquivo.size / 1024))} KB`;
-        if (status) status.textContent = `PDF selecionado para ${this._formatDateBr(dia)}: ${arquivo.name} (${tamanho}).`;
-        const resultado = await this.processarDefinitivaDia(dia, arquivo);
+        if (status) status.textContent = `PDF(s) selecionado(s) para ${this._formatDateBr(dia)}: ${arquivos.map(a => a.name).join(' + ')}.`;
+        const resultado = await this.processarDefinitivaDia(dia, arquivos);
         if (status && resultado?.msg) status.textContent += ' ' + resultado.msg;
     },
 
-    // V98.24: lê o PDF no navegador (lógica do gerador de programação), pede a prévia
+    // V98.24: a definitiva pode vir em mais de um PDF (ex.: "pallets dedicados") — o modal aceita somar arquivos.
+    adicionarPdfDefinitiva() {
+        if (!this._definitiva || this._definitivaOcupada) return;
+        document.getElementById('definitiva-mais-arquivo')?.click();
+    },
+
+    async receberMaisDefinitiva(event) {
+        const input = event?.target;
+        const arquivos = Array.from(input?.files || []);
+        if (input) input.value = '';
+        const d = this._definitiva;
+        if (!arquivos.length || !d || !this._validarArquivosDefinitiva(arquivos)) return;
+        await this.processarDefinitivaDia(d.dia, [...d.arquivos, ...arquivos]);
+    },
+
+    _validarArquivosDefinitiva(arquivos) {
+        const status = document.getElementById('frota-definitiva-status');
+        const erro = (msg) => { if (status) status.textContent = msg; this.showToast(msg, 'error'); return false; };
+        for (const a of arquivos) {
+            if (!(/\.pdf$/i.test(a.name) || a.type === 'application/pdf')) return erro(`Selecione o PDF da definitiva (arquivo .pdf): ${a.name}.`);
+            if (a.size > 20 * 1024 * 1024) return erro(`O PDF ${a.name} tem mais de 20 MB.`);
+        }
+        if (arquivos.length > 6) return erro('Selecione no máximo 6 PDFs da mesma definitiva.');
+        return true;
+    },
+
+    /** Junta os PDFs da mesma definitiva: rotas repetidas viram uma só (lojas sem duplicar). */
+    _unirDefinitivas(lidos) {
+        const faturamentos = [...new Set(lidos.map(l => l.faturamento).filter(Boolean))];
+        if (faturamentos.length > 1) {
+            throw new Error(`Os PDFs são de faturamentos diferentes (${faturamentos.map(f => this._formatDateBr(f)).join(' e ')}). Importe uma definitiva de cada vez.`);
+        }
+        const porRota = new Map();
+        for (const l of lidos) {
+            for (const v of l.viagens) {
+                const atual = porRota.get(v.rota);
+                if (!atual) { porRota.set(v.rota, {...v, lojas: [...v.lojas]}); continue; }
+                const chaves = new Set(atual.lojas.map(x => `${x.sigla}|${x.data}|${x.hora}`));
+                for (const x of v.lojas) if (!chaves.has(`${x.sigla}|${x.data}|${x.hora}`)) atual.lojas.push(x);
+                atual.carregamento = atual.carregamento || v.carregamento;
+                atual.tipo_veiculo = atual.tipo_veiculo || v.tipo_veiculo;
+            }
+        }
+        return {
+            paginas: lidos.reduce((n, l) => n + (l.paginas || 0), 0),
+            faturamento: faturamentos[0] || null,
+            viagens: [...porRota.values()],
+            avisos: lidos.flatMap(l => l.avisos || []),
+        };
+    },
+
+    // V98.24: lê o(s) PDF(s) no navegador (lógica do gerador de programação), pede a prévia
     // ao servidor (executa e desfaz) e só grava ao confirmar.
-    async processarDefinitivaDia(dia, arquivo) {
+    async processarDefinitivaDia(dia, arquivosOuArquivo) {
+        const arquivos = Array.isArray(arquivosOuArquivo) ? arquivosOuArquivo : [arquivosOuArquivo];
         const status = document.getElementById('frota-definitiva-status');
         const setStatus = texto => { if (status) status.textContent = texto; };
         if (!window.DefinitivaPdf) {
             this.showToast('O leitor de PDF da definitiva não carregou. Atualize a página (Ctrl+F5).', 'error');
             return {status: 'erro', msg: 'Leitor de PDF indisponível.'};
         }
+        const lidos = [];
+        for (const arquivo of arquivos) {
+            try {
+                setStatus(`Lendo ${arquivo.name}…`);
+                const buffer = await arquivo.arrayBuffer();
+                const lido = await window.DefinitivaPdf.ler(buffer.slice(0), (p, total) => setStatus(`Lendo ${arquivo.name}: página ${p} de ${total}…`));
+                lido.hash = await this._hashArquivo(buffer);
+                lido.nome = arquivo.name;
+                lidos.push(lido);
+            } catch (error) {
+                console.warn('[MBEscala] Falha ao ler o PDF da definitiva', error);
+                const msg = `Não foi possível ler ${arquivo.name}. Confira se é o PDF da programação/definitiva (com texto, não imagem).`;
+                setStatus(msg);
+                this.showToast(msg, 'error', 8000);
+                return {status: 'erro', msg};
+            }
+        }
         let lido;
         try {
-            setStatus(`Lendo ${arquivo.name}…`);
-            const buffer = await arquivo.arrayBuffer();
-            lido = await window.DefinitivaPdf.ler(buffer.slice(0), (p, total) => setStatus(`Lendo página ${p} de ${total}…`));
-            lido.hash = await this._hashArquivo(buffer);
+            lido = this._unirDefinitivas(lidos);
         } catch (error) {
-            console.warn('[MBEscala] Falha ao ler o PDF da definitiva', error);
-            const msg = 'Não foi possível ler este PDF. Confira se é o PDF da programação/definitiva (com texto, não imagem).';
-            setStatus(msg);
-            this.showToast(msg, 'error', 8000);
-            return {status: 'erro', msg};
+            setStatus(error.message);
+            this.showToast(error.message, 'error', 9000);
+            return {status: 'erro', msg: error.message};
         }
         if (!lido.viagens.length) {
             const msg = `Nenhuma rota foi reconhecida nas ${lido.paginas} página(s) do PDF.`;
@@ -6027,8 +6079,11 @@ const app = {
             this.showToast(msg, 'error', 8000);
             return {status: 'erro', msg};
         }
-        this._definitiva = {dia, arquivo: {nome: arquivo.name, hash: lido.hash}, lido, previa: null};
-        setStatus(`${lido.viagens.length} rota(s) lidas em ${lido.paginas} página(s). Calculando a prévia…`);
+        const nome = lidos.map(l => l.nome).join(' + ');
+        const hash = lidos.length === 1 ? lidos[0].hash
+            : (lidos.every(l => l.hash) ? await this._hashArquivo(new TextEncoder().encode(lidos.map(l => l.hash).join('|'))) : null);
+        this._definitiva = {dia, arquivos, arquivo: {nome: nome.length > 255 ? nome.slice(0, 252) + '…' : nome, hash}, lido, previa: null};
+        setStatus(`${lido.viagens.length} rota(s) lidas em ${lido.paginas} página(s) de ${lidos.length} PDF(s). Calculando a prévia…`);
         document.getElementById('definitiva-modo').value = 'auto';
         this._abrirDefinitiva();
         await this._previaDefinitiva();
@@ -6054,9 +6109,9 @@ const app = {
 
     _abrirDefinitiva() {
         const d = this._definitiva;
-        document.getElementById('definitiva-titulo').innerHTML = `<i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Definitiva · ${escHtml(this._formatDateBr(d.dia))}`;
-        document.getElementById('definitiva-sub').textContent = `${d.arquivo.nome} · ${d.lido.paginas} página(s) · ${d.lido.viagens.length} rota(s) lidas`
-            + (d.lido.faturamento ? ` · faturamento ${this._formatDateBr(d.lido.faturamento)}` : '');
+        document.getElementById('definitiva-titulo').innerHTML = `<i class="fa-solid fa-file-circle-check" aria-hidden="true"></i> Definitiva · `
+            + escHtml(d.lido.faturamento ? `faturamento ${this._formatDateBr(d.lido.faturamento)}` : this._formatDateBr(d.dia));
+        document.getElementById('definitiva-sub').textContent = `${d.arquivo.nome} · ${d.arquivos.length} PDF(s) · ${d.lido.paginas} página(s) · ${d.lido.viagens.length} rota(s) lidas`;
         document.getElementById('modal-definitiva').classList.add('open');
     },
 
@@ -6106,7 +6161,8 @@ const app = {
             const alerta = r.contagens.pendentes > 0 || r.motoristas.length > 0;
             this.showToast(r.msg + (r.motoristas.length ? ` Atenção: ${r.motoristas.length} alerta(s) de motorista.` : ''), alerta ? 'warning' : 'success', alerta ? 12000 : 6000);
             const status = document.getElementById('frota-definitiva-status');
-            if (status) status.textContent = `(v${r.versao}) ${r.msg}`;
+            const versoes = Object.entries(r.versoes || {});
+            if (status) status.textContent = (versoes.length ? `(${versoes.map(([dia, v]) => `${this._formatDateBr(dia)} v${v}`).join(', ')}) ` : '') + r.msg;
             this._definitiva = null;
             this.carregarFrota();
         } catch (error) {
@@ -6134,19 +6190,24 @@ const app = {
             col('Novas incluídas', c.nova), col('Stand-by', c.standby), col('Alocações preservadas', c.preservadas),
             col('Veículos realocados', c.realocadas), col('Placas distribuídas', c.distribuidas),
         ];
+        const dias = p.dias || [];
+        const variosDias = dias.length > 1;
         let html = `<p class="definitiva-detalhe">Importação <span class="definitiva-tipo">${escHtml(p.tipo || '')}</span>
-            ${p.tipo === 'completa' ? ' — substitui a programação de veículos do dia: rotas ausentes vão para stand-by.' : ' — atualiza, inclui e recupera só as rotas do PDF; as demais não mudam.'}</p>
+            ${p.tipo === 'completa' ? ' — substitui a programação de veículos da definitiva: rotas dela ausentes do PDF vão para stand-by.' : ' — atualiza, inclui e recupera só as rotas do PDF; as demais não mudam.'}</p>
+            ${dias.length ? `<p class="definitiva-detalhe definitiva-dias">${p.faturamento ? `Faturamento <strong>${escHtml(this._formatDateBr(p.faturamento))}</strong> · ` : ''}viagens em
+                ${dias.map(d => `<strong>${escHtml(this._formatDateBr(d))}</strong> (${p.viagens.filter(v => v.dia === d && v.situacao !== 'outro_dia').length})`).join(', ')}</p>` : ''}
             <table class="definitiva-indicadores"><thead><tr>${colunas.map(([r]) => `<th>${escHtml(r)}</th>`).join('')}</tr></thead>
             <tbody><tr>${colunas.map(([, v]) => `<td>${escHtml(String(v ?? 0))}</td>`).join('')}</tr></tbody></table>`;
         const motivos = Object.entries(p.motivos || {});
         if (motivos.length) html += `<p class="definitiva-detalhe"><strong>Principais motivos:</strong> ${motivos.sort((a, b) => b[1] - a[1])
             .map(([k, n]) => escHtml(`${nomesMotivo[k] || k} (${n})`)).join(' · ')}</p>`;
         for (const a of p.avisos || []) html += `<p class="definitiva-alerta is-bad">${escHtml(a)}</p>`;
-        html += `<p class="definitiva-detalhe">A definitiva altera somente a programação de veículos do dia. A escala de motoristas e o Cadastro de Rotas não mudam.</p>`;
+        html += `<p class="definitiva-detalhe">A definitiva altera somente a programação de veículos ${variosDias ? 'dos dias afetados' : 'do dia'}. A escala de motoristas e o Cadastro de Rotas não mudam.</p>`;
         if (avisosLeitura.length) html += `<details><summary class="definitiva-detalhe">${avisosLeitura.length} aviso(s) da leitura do PDF</summary><ul>${avisosLeitura.map(a => `<li>${escHtml(a)}</li>`).join('')}</ul></details>`;
 
         const ordem = ['nova','alterada','standby','nao_prevista','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
-        const viagens = [...p.viagens].sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.rota).localeCompare(String(b.rota), undefined, {numeric: true}));
+        const viagens = [...p.viagens].sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.dia || '').localeCompare(String(b.dia || ''))
+            || String(a.rota).localeCompare(String(b.rota), undefined, {numeric: true}));
         const relevantes = viagens.filter(v => v.situacao !== 'outro_dia');
         const outros = viagens.filter(v => v.situacao === 'outro_dia');
         const difs = (d) => {
@@ -6159,8 +6220,8 @@ const app = {
             if (d.caixas?.length) partes.push('caixas ' + d.caixas.slice(0, 4).join(', ') + (d.caixas.length > 4 ? '…' : ''));
             return partes.length ? `<div class="definitiva-detalhe">Lojas: ${escHtml(partes.join(' · '))}</div>` : '';
         };
-        html += `<p class="definitiva-secao">Viagens do dia (${relevantes.length})</p>
-            <table class="definitiva-tabela"><thead><tr><th>Rota</th><th>Situação</th><th>Saída (frota)</th><th>Duração (frota)</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
+        html += `<p class="definitiva-secao">${variosDias ? 'Viagens da definitiva' : 'Viagens do dia'} (${relevantes.length})</p>
+            <table class="definitiva-tabela"><thead><tr><th>Rota</th>${variosDias ? '<th>Dia</th>' : ''}<th>Situação</th><th>Saída (frota)</th><th>Duração (frota)</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
             ${relevantes.map(v => {
                 const saida = v.saida_nova && v.saida_anterior && v.saida_nova !== v.saida_anterior ? `${escHtml(v.saida_anterior)} → <strong>${escHtml(v.saida_nova)}</strong>`
                     : v.saida_nova && !v.saida_anterior ? `<strong>${escHtml(v.saida_nova)}</strong>` : escHtml(v.saida_nova || v.saida_anterior || '—');
@@ -6170,7 +6231,7 @@ const app = {
                     : `${escHtml(v.placa || '—')} → <strong>${escHtml(v.placa_final || 'sem placa')}</strong>`;
                 const mot = (v.motivos || []).length && !['nova', 'standby'].includes(v.situacao) ? `Motivos: ${v.motivos.map(k => nomesMotivo[k] || k).join(', ')}` : '';
                 const obs = [v.motivo, mot, ...(v.avisos || [])].filter(Boolean).map(t => `<div class="definitiva-detalhe">${escHtml(t)}</div>`).join('');
-                return `<tr><td><strong>${escHtml(v.rota)}</strong></td><td><span class="definitiva-tag ${escHtml(v.situacao)}">${escHtml(rotulos[v.situacao] || v.situacao)}</span>${obs}</td>
+                return `<tr><td><strong>${escHtml(v.rota)}</strong></td>${variosDias ? `<td>${escHtml(v.dia ? this._formatDateBr(v.dia) : '—')}</td>` : ''}<td><span class="definitiva-tag ${escHtml(v.situacao)}">${escHtml(rotulos[v.situacao] || v.situacao)}</span>${obs}</td>
                     <td>${saida}</td><td>${dur}</td><td>${v.lojas != null ? `${v.lojas} loja(s) · ${v.caixas ?? 0} cx` : '—'}${difs(v.diferencas)}</td>
                     <td>${placa}</td><td>${escHtml(v.motorista_final || v.motorista || '—')}</td></tr>`;
             }).join('')}</tbody></table>`;
@@ -6184,14 +6245,14 @@ const app = {
         }
         if (p.frota.pendentes.length) {
             html += `<p class="definitiva-secao">Pendentes de veículo (${p.frota.pendentes.length})</p><ul>${p.frota.pendentes.map(r =>
-                `<li>Rota ${escHtml(r.rota)}: ${escHtml(r.motivo)}</li>`).join('')}</ul>`;
+                `<li>Rota ${escHtml(r.rota)}${variosDias && r.dia ? ` (${escHtml(this._formatDateBr(r.dia))})` : ''}: ${escHtml(r.motivo)}</li>`).join('')}</ul>`;
         }
         if ((p.standby || []).length) {
             html += `<p class="definitiva-secao">Rotas em stand-by (${p.standby.length}) — saem do Gantt e das pendências; voltam se reaparecerem numa definitiva</p><ul>${p.standby.map(r =>
                 `<li>Rota ${escHtml(r.rota)}: ${escHtml(r.motivo)}${r.placa_liberada ? ` (placa ${escHtml(r.placa_liberada)} liberada)` : ''}</li>`).join('')}</ul>`;
         }
         if (outros.length) {
-            html += `<details><summary class="definitiva-detalhe">${outros.length} rota(s) do PDF pertencem a outros dias e foram ignoradas</summary><p class="definitiva-detalhe">${outros.map(v => escHtml(`${v.rota} (${v.motivo || ''})`)).join(' · ')}</p></details>`;
+            html += `<details><summary class="definitiva-detalhe">${outros.length} rota(s) do PDF não aplicadas (dia encerrado ou saída já passou)</summary><p class="definitiva-detalhe">${outros.map(v => escHtml(`${v.rota} (${v.motivo || ''})`)).join(' · ')}</p></details>`;
         }
         return html;
     },

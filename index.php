@@ -60,7 +60,7 @@ if (empty($_SESSION['csrf_token'])) {
     <link href="css/all.min.css" rel="stylesheet">
     
     <!-- Estilo Neumorphism Adaptado -->
-    <link rel="stylesheet" href="css/style.css?v=98.24.0">
+    <link rel="stylesheet" href="css/style.css?v=98.24.1">
     <link rel="stylesheet" href="css/mb-soft-ui.css?v=1.1">
     <link rel="stylesheet" href="css/sidebar-modern.css?v=9">
     <link rel="stylesheet" href="css/publicacoes.css">
@@ -854,7 +854,8 @@ window.fetch = function(resource, config = {}) {
                 <span class="week-label" id="week-label-veic">Semana Atual</span>
                 <button class="week-nav-btn" onclick="app.navegarSemanaVeic(0)"><i class="fa-solid fa-rotate"></i> Hoje</button>
                 <button class="week-nav-btn" onclick="app.navegarSemanaVeic(1)">Próx. <i class="fa-solid fa-chevron-right"></i></button>
-                <input type="file" id="frota-definitiva-arquivo" accept=".pdf,application/pdf" hidden onchange="app.receberDefinitivaDia(event)">
+                <input type="file" id="frota-definitiva-arquivo" accept=".pdf,application/pdf" multiple hidden onchange="app.receberDefinitivaDia(event)">
+                <input type="file" id="definitiva-mais-arquivo" accept=".pdf,application/pdf" multiple hidden onchange="app.receberMaisDefinitiva(event)">
                 <p id="frota-definitiva-status" class="frota-definitiva-status" role="status" aria-live="polite"></p>
                 <div style="margin-left:auto; display:flex; gap:8px; align-items:center; padding-right:40px">
                     <button class="btn btn-secondary btn-sm" onclick="app.mudarPaginaSemanalVeic(-1)"><i class="fa-solid fa-chevron-left"></i></button>
@@ -1640,11 +1641,12 @@ window.fetch = function(resource, config = {}) {
         <div class="definitiva-rodape">
             <label class="definitiva-opcao" for="definitiva-modo">Tipo de importação
                 <select id="definitiva-modo" onchange="app.definitivaOpcaoAlterada()">
-                    <option value="auto">Automático (1ª definitiva que cobre o dia = completa)</option>
-                    <option value="completa">Completa — substitui a programação do dia (ausentes em stand-by)</option>
+                    <option value="auto">Automático (1ª definitiva que cobre o faturamento = completa)</option>
+                    <option value="completa">Completa — substitui a programação da definitiva (ausentes em stand-by)</option>
                     <option value="complementar">Complementar — só atualiza/inclui as rotas do PDF</option>
                 </select></label>
             <div class="definitiva-acoes">
+                <button type="button" class="btn btn-secondary" id="definitiva-adicionar" onclick="app.adicionarPdfDefinitiva()" title="Somar outro PDF da mesma definitiva (ex.: pallets dedicados)"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> Adicionar PDF</button>
                 <button type="button" class="btn btn-secondary" onclick="app.fecharDefinitiva()">Fechar</button>
                 <button type="button" class="btn btn-primary" id="definitiva-confirmar" onclick="app.confirmarDefinitiva()" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar e distribuir</button>
             </div>
@@ -2400,8 +2402,8 @@ window.fetch = function(resource, config = {}) {
 </dialog>
 <?php endif; ?>
 <script src="js/malha-v985.js?v=98.20"></script>
-<script src="js/definitiva-pdf.js?v=98.24.0"></script>
-<script src="js/app.js?v=98.24.0"></script>
+<script src="js/definitiva-pdf.js?v=98.24.1"></script>
+<script src="js/app.js?v=98.24.1"></script>
 <?php if (!$adminUsuariosAtivo): ?>
 <script src="js/lojas.js?v=98.21"></script>
 <?php endif; ?>
