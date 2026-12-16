@@ -5438,7 +5438,7 @@ const app = {
 
     _descricaoViagemFrota(escala) {
         const hora = escala.hora_saida_manual || escala.horario_saida || '—';
-        return [escala.id_rota, escala.status_escala, `Saída ${hora}`, escala.motorista_nome,
+        return [escala.id_rota, Number(escala.somente_frota) ? 'Incluída pela definitiva (só frota)' : escala.status_escala, `Saída ${hora}`, escala.motorista_nome,
             escala.ajudante_identificacao, escala.ocupacao_inicio && escala.ocupacao_fim
                 ? `Reserva ${String(escala.ocupacao_inicio).slice(0, 16)} → ${String(escala.ocupacao_fim).slice(0, 16)}` : '',
             this._textoAjuste(escala.ajuste_operacional)].filter(Boolean).join(' · ');
@@ -5510,7 +5510,8 @@ const app = {
                 const id = Number(esc.id);
                 const titulo = this._descricaoViagemFrota(esc);
                 const content = `<span class="item-header"><strong>${escHtml(esc.id_rota || 'Rota')}</strong>
-                    <span class="item-status">${escHtml(esc.id_veiculo_db ? 'Veículo reservado' : Number(esc.fora_definitiva) ? 'Fora da definitiva' : 'Sem veículo')}</span></span>
+                    <span class="item-status">${escHtml(esc.id_veiculo_db ? 'Veículo reservado' : Number(esc.fora_definitiva) ? 'Stand-by (fora da definitiva)' : 'Sem veículo')}</span></span>
+                    ${Number(esc.somente_frota) ? '<span class="item-meta frota-somente">Incluída pela definitiva (só frota)</span>' : ''}
                     <span class="item-meta">${escHtml(esc.motorista_nome || '—')} · ${escHtml(esc.hora_saida_manual || esc.horario_saida || '—')}</span>
                     ${esc.id_veiculo_db ? `<span class="item-meta">Carga ${Number(esc.veiculo_carregamento) || 0}m · Setup ${Number(esc.veiculo_setup) || 0}m</span>` : ''}`;
                 if (editar && esc.status_escala !== 'Cancelada' && esc.data_escala >= hoje) {
@@ -6028,7 +6029,7 @@ const app = {
         }
         this._definitiva = {dia, arquivo: {nome: arquivo.name, hash: lido.hash}, lido, previa: null};
         setStatus(`${lido.viagens.length} rota(s) lidas em ${lido.paginas} página(s). Calculando a prévia…`);
-        document.getElementById('definitiva-cancelar').checked = false;
+        document.getElementById('definitiva-modo').value = 'auto';
         this._abrirDefinitiva();
         await this._previaDefinitiva();
         return {status: 'previa'};
@@ -6045,7 +6046,7 @@ const app = {
         const d = this._definitiva;
         return {
             dia: d.dia, arquivo: d.arquivo, faturamento: d.lido.faturamento,
-            cancelar_ausentes: document.getElementById('definitiva-cancelar').checked,
+            modo: document.getElementById('definitiva-modo').value || 'auto',
             viagens: d.lido.viagens.map(v => ({rota: v.rota, carregamento: v.carregamento ? {data: v.carregamento.data, hora: v.carregamento.hora} : null,
                 tipo_veiculo: v.tipo_veiculo, lojas: v.lojas.map(l => ({sigla: l.sigla, data: l.data, hora: l.hora, caixas: l.caixas}))})),
         };
@@ -6079,7 +6080,7 @@ const app = {
                 method: 'POST', body: JSON.stringify(this._payloadDefinitiva())});
             this._definitiva.previa = previa;
             corpo.innerHTML = this._htmlDefinitiva(previa, this._definitiva.lido.avisos || []);
-            const util = ['atualizada','retirada','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
+            const util = ['alterada','nova','standby','sem_alteracao','mantida'].some(k => previa.contagens[k] > 0) || previa.frota.distribuidas.length;
             confirmar.disabled = !util;
             const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = previa.msg;
@@ -6102,7 +6103,7 @@ const app = {
                 method: 'POST', body: JSON.stringify({...this._payloadDefinitiva(), token: d.previa.token})});
             this._definitivaOcupada = false;
             document.getElementById('modal-definitiva').classList.remove('open');
-            const alerta = r.contagens.sem_placa > 0 || r.motoristas.length > 0;
+            const alerta = r.contagens.pendentes > 0 || r.motoristas.length > 0;
             this.showToast(r.msg + (r.motoristas.length ? ` Atenção: ${r.motoristas.length} alerta(s) de motorista.` : ''), alerta ? 'warning' : 'success', alerta ? 12000 : 6000);
             const status = document.getElementById('frota-definitiva-status');
             if (status) status.textContent = `(v${r.versao}) ${r.msg}`;
@@ -6120,25 +6121,31 @@ const app = {
     _htmlDefinitiva(p, avisosLeitura) {
         const c = p.contagens;
         const h = (v) => { if (v == null) return '—'; const m = Math.round(Number(v) * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
-        const card = (n, rotulo, cls = '') => `<div class="definitiva-card ${cls}"><strong>${n}</strong><span>${rotulo}</span></div>`;
-        const rotulos = {atualizada: 'Horário de frota atualizado', nao_prevista: 'Sem viagem no dia', retirada: 'Retirada da frota', sem_alteracao: 'Sem alteração',
-            mantida: 'Mantida', ausente: 'Fora do PDF', outro_dia: 'Outro dia', nao_cadastrada: 'Não cadastrada',
+        const rotulos = {alterada: 'Alterada', nova: 'Incluída (só frota)', standby: 'Stand-by', sem_alteracao: 'Sem alteração',
+            mantida: 'Mantida', nao_prevista: 'Sem viagem no dia', outro_dia: 'Outro dia', nao_cadastrada: 'Não cadastrada',
             terceirizada: 'Terceirizada', inativa: 'Rota inativa', ambigua: 'Duplicada no dia'};
-        let html = `<div class="definitiva-cards">
-            ${card(c.atualizada, 'horários de frota atualizados', c.atualizada ? 'is-ok' : '')}
-            ${card(c.nao_prevista, 'rotas sem viagem no dia', c.nao_prevista ? 'is-warn' : '')}
-            ${card(c.retirada + c.ausente, p.cancelar_ausentes ? 'fora do PDF (retiradas da frota)' : 'fora do PDF (mantidas)', (c.retirada + c.ausente) ? 'is-warn' : '')}
-            ${card(c.sem_alteracao + c.mantida, 'sem alteração')}
-            ${card(c.placas_distribuidas, 'placas distribuídas', c.placas_distribuidas ? 'is-ok' : '')}
-            ${card(c.sem_placa, 'viagens sem placa', c.sem_placa ? 'is-bad' : 'is-ok')}
-            ${card(`${c.com_placa}/${c.viagens_no_dia}`, 'cobertura de frota no dia')}
-        </div>`;
+        const nomesMotivo = {lojas: 'lojas', sequencia: 'sequência', horarios: 'horários das lojas', caixas: 'caixas', saida: 'saída',
+            duracao: 'duração', inclusao: 'inclusão', ausencia: 'ausência'};
+        const pct = (n) => `${String(n ?? 0).replace('.', ',')}%`;
+        const col = (rotulo, valor) => [rotulo, valor];
+        const colunas = [
+            col('Total da definitiva', c.total_definitiva), col('Com veículo', c.com_placa), col('Pendentes de veículo', c.pendentes),
+            col('Cobertura', pct(c.cobertura)), col('Sem alteração', c.sem_alteracao), col('Alteradas', c.alterada),
+            col('Novas incluídas', c.nova), col('Stand-by', c.standby), col('Alocações preservadas', c.preservadas),
+            col('Veículos realocados', c.realocadas), col('Placas distribuídas', c.distribuidas),
+        ];
+        let html = `<p class="definitiva-detalhe">Importação <span class="definitiva-tipo">${escHtml(p.tipo || '')}</span>
+            ${p.tipo === 'completa' ? ' — substitui a programação de veículos do dia: rotas ausentes vão para stand-by.' : ' — atualiza, inclui e recupera só as rotas do PDF; as demais não mudam.'}</p>
+            <table class="definitiva-indicadores"><thead><tr>${colunas.map(([r]) => `<th>${escHtml(r)}</th>`).join('')}</tr></thead>
+            <tbody><tr>${colunas.map(([, v]) => `<td>${escHtml(String(v ?? 0))}</td>`).join('')}</tr></tbody></table>`;
+        const motivos = Object.entries(p.motivos || {});
+        if (motivos.length) html += `<p class="definitiva-detalhe"><strong>Principais motivos:</strong> ${motivos.sort((a, b) => b[1] - a[1])
+            .map(([k, n]) => escHtml(`${nomesMotivo[k] || k} (${n})`)).join(' · ')}</p>`;
         for (const a of p.avisos || []) html += `<p class="definitiva-alerta is-bad">${escHtml(a)}</p>`;
-        for (const a of p.frota.avisos || []) html += `<p class="definitiva-alerta">${escHtml(a)}</p>`;
-        html += `<p class="definitiva-detalhe">A definitiva altera somente a programação de veículos. A escala de motoristas continua seguindo o Cadastro de Rotas.</p>`;
+        html += `<p class="definitiva-detalhe">A definitiva altera somente a programação de veículos do dia. A escala de motoristas e o Cadastro de Rotas não mudam.</p>`;
         if (avisosLeitura.length) html += `<details><summary class="definitiva-detalhe">${avisosLeitura.length} aviso(s) da leitura do PDF</summary><ul>${avisosLeitura.map(a => `<li>${escHtml(a)}</li>`).join('')}</ul></details>`;
 
-        const ordem = ['nao_prevista','atualizada','retirada','ausente','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
+        const ordem = ['nova','alterada','standby','nao_prevista','ambigua','sem_alteracao','mantida','nao_cadastrada','inativa','terceirizada','outro_dia'];
         const viagens = [...p.viagens].sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.rota).localeCompare(String(b.rota), undefined, {numeric: true}));
         const relevantes = viagens.filter(v => v.situacao !== 'outro_dia');
         const outros = viagens.filter(v => v.situacao === 'outro_dia');
@@ -6149,28 +6156,39 @@ const app = {
             if (d.removidas?.length) partes.push(`− ${d.removidas.join(', ')}`);
             if (d.sequencia_alterada) partes.push('sequência alterada');
             if (d.horarios?.length) partes.push(d.horarios.slice(0, 4).join(', ') + (d.horarios.length > 4 ? '…' : ''));
+            if (d.caixas?.length) partes.push('caixas ' + d.caixas.slice(0, 4).join(', ') + (d.caixas.length > 4 ? '…' : ''));
             return partes.length ? `<div class="definitiva-detalhe">Lojas: ${escHtml(partes.join(' · '))}</div>` : '';
         };
         html += `<p class="definitiva-secao">Viagens do dia (${relevantes.length})</p>
             <table class="definitiva-tabela"><thead><tr><th>Rota</th><th>Situação</th><th>Saída (frota)</th><th>Duração (frota)</th><th>Lojas / caixas</th><th>Placa</th><th>Motorista</th></tr></thead><tbody>
             ${relevantes.map(v => {
-                const saida = v.saida_nova && v.saida_nova !== v.saida_anterior ? `${escHtml(v.saida_anterior || '—')} → <strong>${escHtml(v.saida_nova)}</strong>` : escHtml(v.saida_nova || v.saida_anterior || '—');
+                const saida = v.saida_nova && v.saida_anterior && v.saida_nova !== v.saida_anterior ? `${escHtml(v.saida_anterior)} → <strong>${escHtml(v.saida_nova)}</strong>`
+                    : v.saida_nova && !v.saida_anterior ? `<strong>${escHtml(v.saida_nova)}</strong>` : escHtml(v.saida_nova || v.saida_anterior || '—');
                 const dur = v.duracao_nova != null && v.duracao_anterior != null && Math.abs(v.duracao_nova - v.duracao_anterior) >= 0.01
                     ? `${h(v.duracao_anterior)} → <strong>${h(v.duracao_nova)}</strong>` : h(v.duracao_nova ?? v.duracao_anterior);
-                const placa = v.placa === v.placa_final ? escHtml(v.placa_final || '—')
+                const placa = v.placa === v.placa_final ? escHtml(v.placa_final || '—') : !v.placa ? `<strong>${escHtml(v.placa_final || 'sem placa')}</strong>`
                     : `${escHtml(v.placa || '—')} → <strong>${escHtml(v.placa_final || 'sem placa')}</strong>`;
-                const obs = [v.motivo, ...(v.avisos || [])].filter(Boolean).map(t => `<div class="definitiva-detalhe">${escHtml(t)}</div>`).join('');
+                const mot = (v.motivos || []).length && !['nova', 'standby'].includes(v.situacao) ? `Motivos: ${v.motivos.map(k => nomesMotivo[k] || k).join(', ')}` : '';
+                const obs = [v.motivo, mot, ...(v.avisos || [])].filter(Boolean).map(t => `<div class="definitiva-detalhe">${escHtml(t)}</div>`).join('');
                 return `<tr><td><strong>${escHtml(v.rota)}</strong></td><td><span class="definitiva-tag ${escHtml(v.situacao)}">${escHtml(rotulos[v.situacao] || v.situacao)}</span>${obs}</td>
                     <td>${saida}</td><td>${dur}</td><td>${v.lojas != null ? `${v.lojas} loja(s) · ${v.caixas ?? 0} cx` : '—'}${difs(v.diferencas)}</td>
                     <td>${placa}</td><td>${escHtml(v.motorista_final || v.motorista || '—')}</td></tr>`;
             }).join('')}</tbody></table>`;
+        if ((p.frota.realocadas || []).length) {
+            html += `<p class="definitiva-secao">Veículos realocados (${p.frota.realocadas.length})</p><ul>${p.frota.realocadas.map(r =>
+                `<li>Rota ${escHtml(r.rota)}: ${escHtml(r.de)} → ${escHtml(r.para)}</li>`).join('')}</ul>`;
+        }
         if (p.frota.removidas.length) {
             html += `<p class="definitiva-secao">Placas retiradas por conflito de horário (${p.frota.removidas.length})</p><ul>${p.frota.removidas.map(r =>
                 `<li>Rota ${escHtml(r.rota)} (${escHtml(this._formatDateBr(r.data))}): placa ${escHtml(r.placa)} ficou com a Rota ${escHtml(r.conflito_com)}.</li>`).join('')}</ul>`;
         }
         if (p.frota.pendentes.length) {
-            html += `<p class="definitiva-secao">Sem placa após a distribuição (${p.frota.pendentes.length})</p><ul>${p.frota.pendentes.map(r =>
-                `<li>Rota ${escHtml(r.rota)} (${escHtml(this._formatDateBr(r.data))}): ${escHtml(r.motivo)}</li>`).join('')}</ul>`;
+            html += `<p class="definitiva-secao">Pendentes de veículo (${p.frota.pendentes.length})</p><ul>${p.frota.pendentes.map(r =>
+                `<li>Rota ${escHtml(r.rota)}: ${escHtml(r.motivo)}</li>`).join('')}</ul>`;
+        }
+        if ((p.standby || []).length) {
+            html += `<p class="definitiva-secao">Rotas em stand-by (${p.standby.length}) — saem do Gantt e das pendências; voltam se reaparecerem numa definitiva</p><ul>${p.standby.map(r =>
+                `<li>Rota ${escHtml(r.rota)}: ${escHtml(r.motivo)}${r.placa_liberada ? ` (placa ${escHtml(r.placa_liberada)} liberada)` : ''}</li>`).join('')}</ul>`;
         }
         if (outros.length) {
             html += `<details><summary class="definitiva-detalhe">${outros.length} rota(s) do PDF pertencem a outros dias e foram ignoradas</summary><p class="definitiva-detalhe">${outros.map(v => escHtml(`${v.rota} (${v.motivo || ''})`)).join(' · ')}</p></details>`;
@@ -6185,7 +6203,8 @@ const app = {
         selo.hidden = !def;
         if (def) {
             const quando = String(def.confirmado_em || '').replace(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}).*/, '$3/$2 $4');
-            selo.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i>Confirmado pela definitiva v${Number(def.versao)} · ${escHtml(quando)}${def.usuario ? ' · ' + escHtml(def.usuario) : ''}`;
+            const cob = def.contagens?.cobertura != null ? ` · cobertura ${String(def.contagens.cobertura).replace('.', ',')}% (${Number(def.contagens.com_placa)}/${Number(def.contagens.total_definitiva)})` : '';
+            selo.innerHTML = `<i class="fa-solid fa-circle-check" aria-hidden="true"></i>Confirmado pela definitiva v${Number(def.versao)}${def.tipo ? ' (' + escHtml(def.tipo) + ')' : ''} · ${escHtml(quando)}${def.usuario ? ' · ' + escHtml(def.usuario) : ''}${cob}`;
         }
     },
 

@@ -1638,7 +1638,12 @@ window.fetch = function(resource, config = {}) {
         </div>
         <div id="definitiva-corpo" class="definitiva-corpo" role="status" aria-live="polite"></div>
         <div class="definitiva-rodape">
-            <label class="definitiva-opcao"><input type="checkbox" id="definitiva-cancelar" onchange="app.definitivaOpcaoAlterada()"> Retirar da escala de veículos (liberar a placa) as viagens do dia que não constam no PDF — a escala de motoristas não muda</label>
+            <label class="definitiva-opcao" for="definitiva-modo">Tipo de importação
+                <select id="definitiva-modo" onchange="app.definitivaOpcaoAlterada()">
+                    <option value="auto">Automático (1ª definitiva que cobre o dia = completa)</option>
+                    <option value="completa">Completa — substitui a programação do dia (ausentes em stand-by)</option>
+                    <option value="complementar">Complementar — só atualiza/inclui as rotas do PDF</option>
+                </select></label>
             <div class="definitiva-acoes">
                 <button type="button" class="btn btn-secondary" onclick="app.fecharDefinitiva()">Fechar</button>
                 <button type="button" class="btn btn-primary" id="definitiva-confirmar" onclick="app.confirmarDefinitiva()" disabled><i class="fa-solid fa-check" aria-hidden="true"></i> Confirmar e distribuir</button>
