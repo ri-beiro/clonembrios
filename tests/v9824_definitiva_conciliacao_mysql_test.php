@@ -305,14 +305,15 @@ $t('3.3 demais dias preservados (inclusive placas)', function () use ($eq, $comp
 $frotaAntesComp = $frotaDia($dia);
 $placasAntesComp = array_column($q('SELECT id, id_veiculo FROM escalas_mbescala WHERE data_escala=? ORDER BY id', [$dia]), 'id_veiculo', 'id');
 $compl = $pdf([
-    ['rota'=>$B['id_rota'], 'lojas'=>$lojasRota[$B['id_rota']]],
+    ['rota'=>$B['id_rota'], 'lojas'=>$caixasMais($lojasRota[$B['id_rota']])],   // volta com caixas diferentes
     ['rota'=>$A['id_rota'], 'lojas'=>$deslocar($lojasRota[$A['id_rota']], 20)],
 ]);
 try { $r2 = $aplicar($dia, $compl); } catch (Throwable $e) { $r2 = $falhaGeral($e); }
 $m2 = $porRota($r2);
 $t('4.1 PDF parcial depois da completa é tratado como COMPLEMENTAR', function () use ($eq, $r2) { $eq('complementar', $r2['tipo'] ?? null); });
-$t('4.2 complementar recupera do stand-by a rota que voltou e tenta alocar', function () use ($eq, $ok, $m2, $B, $v, $placa, $r2) {
-    $ok(in_array($m2[$B['id_rota']]['situacao'] ?? null, ['sem_alteracao', 'alterada'], true), 'situação B: ' . ($m2[$B['id_rota']]['situacao'] ?? '?'));
+$t('4.2 complementar recupera do stand-by a rota que voltou (com alteração) e tenta alocar', function () use ($eq, $ok, $m2, $B, $v, $placa, $r2) {
+    $eq('alterada', $m2[$B['id_rota']]['situacao'] ?? null, 'situação B');
+    $eq(true, $m2[$B['id_rota']]['recuperada'] ?? null, 'B recuperada');
     $eq(0, (int)$v('SELECT COUNT(*) n FROM ' . DefinitivaDiaria::TABELA_FROTA . ' WHERE id_escala=? AND fora_definitiva=1', [$B['id']])['n'], 'B fora');
     $pend = in_array((int)$B['id'], array_map('intval', array_column($r2['frota']['pendentes'], 'id_escala')), true);
     $ok($placa((int)$B['id']) !== null || $pend, 'B sem placa e sem pendência');
