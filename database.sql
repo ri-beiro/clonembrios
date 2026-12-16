@@ -195,7 +195,11 @@ CREATE TABLE IF NOT EXISTS escalas_auditoria_MBEscala (
         'desalocou_veiculo',
         'cancelou_escala',
         'registrou_ocorrencia',
-        'resolucao_forcada'
+        'resolucao_forcada',
+        'programacao_frota',
+        'standby_definitiva',
+        'recuperou_standby',
+        'incluiu_viagem_frota'
     ) NOT NULL,
     id_motorista_de INT NULL,
     id_motorista_para INT NULL,

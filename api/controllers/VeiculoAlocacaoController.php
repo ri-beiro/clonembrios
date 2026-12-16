@@ -191,18 +191,18 @@ class VeiculoAlocacaoController
     private function definitiva(array $data, bool $confirmar): void
     {
         require_once __DIR__ . '/../services/DefinitivaDiaria.php';
-        $cancelar = $data['cancelar_ausentes'] ?? true;
-        if (!is_bool($cancelar)) throw new InvalidArgumentException('Opção de cancelamento inválida.');
+        // auto (padrão) | completa | complementar — validado no serviço.
+        $modo = $data['modo'] ?? 'auto';
         $usuario = (int)($_SESSION['user_id'] ?? 0);
         $username = (string)($_SESSION['username'] ?? 'sistema');
         if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
         $tic = microtime(true);
         $resultado = (new DefinitivaDiaria($this->db, $this->sigla_cd))->processar(
-            $data['dia'] ?? null, $data, $confirmar, $data['token'] ?? null, $cancelar, $usuario, $username);
+            $data['dia'] ?? null, $data, $confirmar, $data['token'] ?? null, $modo, $usuario, $username);
         unset($resultado['_lojas']);
         $resultado['duracao_ms'] = (int)((microtime(true) - $tic) * 1000);
         error_log('[MBEscala/Definitiva] ' . ($confirmar ? 'confirmada' : 'previa') . ' CD=' . $this->sigla_cd
-            . ' dia=' . $resultado['dia'] . ' ms=' . $resultado['duracao_ms']);
+            . ' dia=' . $resultado['dia'] . ' tipo=' . $resultado['tipo'] . ' ms=' . $resultado['duracao_ms']);
         $this->responder(200, $resultado);
     }
 
@@ -395,7 +395,7 @@ class VeiculoAlocacaoController
                 r.horario_saida, r.duracao_estimada_hs, v.placa, m.nome AS motorista_nome,
                 t.tempo_carregamento_minutos, t.tempo_setup_minutos
             FROM escalas_mbescala e
-            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+            JOIN " . ProgramacaoFrota::malha($this->db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd

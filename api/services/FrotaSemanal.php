@@ -18,6 +18,9 @@ final class FrotaSemanal
     private readonly EscalaEngine $engine;
     private readonly FrotaRepositorio $frota;
 
+    /** Placa preferida por viagem durante a redistribuição da definitiva. */
+    private array $preferidas = [];
+
     public function __construct(private readonly PDO $db, private readonly string $cd)
     {
         $this->engine = new EscalaEngine($db, $cd);
@@ -30,7 +33,7 @@ final class FrotaSemanal
         $fim = $this->fimSemana($inicio);
         $stmt = $this->db->prepare("SELECT e.data_escala AS data, COUNT(*) AS total,
             SUM(e.id_veiculo IS NULL AND NOT " . ProgramacaoFrota::foraSql($this->db) . ") AS sem_veiculo
-            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            FROM escalas_mbescala e JOIN " . ProgramacaoFrota::malha($this->db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
             GROUP BY e.data_escala ORDER BY e.data_escala");
@@ -193,7 +196,7 @@ final class FrotaSemanal
         // esses registros precisam aparecer em alguma página como pendência.
         $ordemHora = "COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400)";
         $chave = "(e.data_escala,$ordemHora,e.id)";
-        $escopo = " FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+        $escopo = " FROM escalas_mbescala e JOIN " . ProgramacaoFrota::malha($this->db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.data_escala BETWEEN ? AND ? AND e.status_escala<>'Cancelada'
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND NOT $fora";
         $parametros = [$this->cd, $inicio, $fim];
@@ -282,9 +285,45 @@ final class FrotaSemanal
      */
     public function distribuirEscalas(array $ids): array
     {
+        $escalas = $this->escalasSemVeiculo($ids);
+        if (!$escalas) return ['propostas'=>[], 'pendencias'=>[]];
+        $inicio = $escalas[0]['data_escala'];
+        $fim = max(array_column($escalas, 'data_escala'));
+        [$propostas, $pendencias] = $this->processarFila($escalas, $inicio, $fim, true,
+            fn (array $proposta) => $this->gravarProposta($proposta));
+        return ['propostas'=>$propostas, 'pendencias'=>$pendencias];
+    }
+
+    /**
+     * Redistribuição do dia da definitiva (sem gravar): as viagens informadas, já sem placa,
+     * são atendidas primeiro as de menos veículos habilitados; cada uma tenta antes a placa
+     * que tinha ($preferidas[id_escala] = id_veiculo). Mesmas regras do preenchimento.
+     */
+    public function proporRedistribuicao(array $ids, array $preferidas): array
+    {
+        $escalas = $this->escalasSemVeiculo($ids);
+        if (!$escalas) return ['propostas'=>[], 'pendencias'=>[]];
+        $habilitados = [];
+        foreach ($escalas as $i => $e) $habilitados[$i] = (int)($this->frota->candidatos((int)$e['id'])['habilitados'] ?? 0);
+        $ordem = array_keys($escalas);
+        usort($ordem, static fn($a, $b) => $habilitados[$a] <=> $habilitados[$b] ?: $a <=> $b);
+        $fila = array_map(static fn($i) => $escalas[$i], $ordem);
+        $this->preferidas = array_map('intval', $preferidas);
+        try {
+            [$propostas, $pendencias] = $this->processarFila($fila, min(array_column($fila, 'data_escala')),
+                max(array_column($fila, 'data_escala')), true, null);
+        } finally {
+            $this->preferidas = [];
+        }
+        return ['propostas'=>$propostas, 'pendencias'=>$pendencias];
+    }
+
+    /** Viagens informadas que estão sem placa e entram na distribuição, em ordem cronológica. */
+    private function escalasSemVeiculo(array $ids): array
+    {
         if (!$this->db->inTransaction()) throw new LogicException('A distribuição da definitiva exige transação ativa.');
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
-        if (!$ids) return ['propostas'=>[], 'pendencias'=>[]];
+        if (!$ids) return [];
         $hora = 'COALESCE(' . ProgramacaoFrota::horaSql(($this->db instanceof PDO ? $this->db : null)) . ',e.hora_saida_manual,e.hora_saida_snapshot,r.horario_saida)';
         $duracao = 'COALESCE(' . ProgramacaoFrota::duracaoSql(($this->db instanceof PDO ? $this->db : null)) . ',e.duracao_manual,e.duracao_snapshot_hs,r.duracao_estimada_hs)';
         $fora = ProgramacaoFrota::foraSql(($this->db instanceof PDO ? $this->db : null));
@@ -293,18 +332,12 @@ final class FrotaSemanal
                 e.atraso_minutos,e.confirmado_pdf,r.is_pernoite,r.situacao,
                 $hora AS hora,
                 $duracao AS duracao
-            FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            FROM escalas_mbescala e JOIN " . ProgramacaoFrota::malha($this->db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE r.sigla_cd=? AND e.id IN ($marcas) AND e.status_escala<>'Cancelada' AND e.id_veiculo IS NULL
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT' AND NOT $fora
             ORDER BY e.data_escala, COALESCE(CAST(TIME_TO_SEC($hora) AS SIGNED), -3020400), e.id FOR UPDATE");
         $stmt->execute([$this->cd, ...$ids]);
-        $escalas = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        if (!$escalas) return ['propostas'=>[], 'pendencias'=>[]];
-        $inicio = $escalas[0]['data_escala'];
-        $fim = max(array_column($escalas, 'data_escala'));
-        [$propostas, $pendencias] = $this->processarFila($escalas, $inicio, $fim, true,
-            fn (array $proposta) => $this->gravarProposta($proposta));
-        return ['propostas'=>$propostas, 'pendencias'=>$pendencias];
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     private function contar(string $escopo, array $parametros): int
@@ -337,6 +370,10 @@ final class FrotaSemanal
             return [null, ['categoria'=>'SEM_DADOS', 'motivo'=>'Os vínculos da viagem não puderam ser verificados neste CD.']];
         }
         $candidatos = FrotaRepositorio::ordenarCandidatos($catalogo['veiculos'] ?? [],$uso);
+        $preferida = $this->preferidas[$viagem['id_escala']] ?? null;
+        if ($preferida !== null) {
+            usort($candidatos, static fn($a, $b) => ((int)$b['id'] === $preferida) <=> ((int)$a['id'] === $preferida));
+        }
         $bloqueio = ($catalogo['habilitados'] ?? 0) > 0
             ? ['categoria'=>'INDISPONIVEL', 'codigo'=>'FROTA_SEM_DISPONIVEIS', 'motivo'=>'Nenhum veículo habilitado disponível neste CD.']
             : ['categoria'=>'INVIAVEL', 'codigo'=>'SEM_VINCULO_FROTA', 'motivo'=>'Nenhum veículo habilitado para esta rota neste CD.'];
