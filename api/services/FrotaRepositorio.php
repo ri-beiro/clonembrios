@@ -84,7 +84,7 @@ final class FrotaRepositorio
             FROM alocacoes_veiculo_mbescala av
             JOIN escalas_mbescala e ON e.id=av.id_escala
             JOIN veiculos_mbescala v ON v.id=av.id_veiculo AND v.sigla_cd=?
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             WHERE av.data_alocacao=? AND (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
               AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
@@ -105,7 +105,7 @@ final class FrotaRepositorio
             FROM escalas_mbescala e
             JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
             LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
@@ -123,12 +123,13 @@ final class FrotaRepositorio
     {
         $limite = 100;
         $from = " FROM escalas_mbescala e
-            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+            JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
             LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
             LEFT JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=r.sigla_cd
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=r.sigla_cd
             WHERE e.id_veiculo IS NULL AND COALESCE(e.status_escala,'Prevista')<>'Cancelada'
+              AND NOT " . ProgramacaoFrota::foraSql($this->pdo()) . "
               AND UPPER(TRIM(COALESCE(r.grupo_exigido, ''))) <> 'MOD-AVI-FT'
               AND e.data_escala>=? AND e.data_escala<=?
               AND (e.id_motorista IS NULL OR m.id IS NOT NULL)
@@ -161,6 +162,7 @@ final class FrotaRepositorio
             COALESCE(e.duracao_snapshot_hs, r.duracao_estimada_hs) AS duracao_estimada_hs,
             ' . ProgramacaoFrota::colunas($this->pdo()) . ', e.atraso_minutos,
             ' . ProgramacaoFrota::foraSql($this->pdo()) . ' AS fora_definitiva,
+            ' . ProgramacaoFrota::somenteFrotaSql($this->pdo(), 'e') . ' AS somente_frota,
             r.cor AS cor_rota, r.is_restrito, r.is_pernoite,
             m.id AS id_motorista_db, m.nome AS motorista_nome,
             aj.id AS id_ajudante, aj.identificacao AS ajudante_identificacao,
@@ -193,7 +195,7 @@ final class FrotaRepositorio
             FROM escalas_mbescala e
             JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
             LEFT JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=v.sigla_cd
             LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
@@ -261,7 +263,7 @@ final class FrotaRepositorio
                 " . ProgramacaoFrota::colunas($this->pdo()) . ",e.hora_saida_snapshot,e.duracao_snapshot_hs,
                 r.is_pernoite,r.horario_saida,r.duracao_estimada_hs
             FROM escalas_mbescala e
-            JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+            JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
             LEFT JOIN veiculos_mbescala atual ON atual.id=e.id_veiculo AND atual.sigla_cd=r.sigla_cd
             WHERE e.id=? AND (e.id_veiculo IS NULL OR atual.id IS NOT NULL)";
@@ -319,7 +321,7 @@ final class FrotaRepositorio
         $stmt = $this->db->prepare("SELECT e.id_veiculo,$a AS uso_inicio,$b AS uso_fim
             FROM escalas_mbescala e JOIN veiculos_mbescala v ON v.id=e.id_veiculo AND v.sigla_cd=?
             JOIN tipos_veiculo_mbescala t ON t.id=v.id_tipo_veiculo AND t.sigla_cd=v.sigla_cd
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
             WHERE e.status_escala<>'Cancelada' AND $a < ? AND $b > ? FOR UPDATE");
         $stmt->execute([$this->cd,$final,$inicio . ' 00:00:00']);
         $uso = [];
@@ -380,7 +382,7 @@ final class FrotaRepositorio
             $inicioSql = OcupacaoVeiculo::inicioSql($this->pdo(), true);
             $fimSql = OcupacaoVeiculo::fimSql($this->pdo(), true);
             $stmt = $this->db->prepare("SELECT e.id_veiculo FROM escalas_mbescala e
-                LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+                LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
                 JOIN veiculos_mbescala v ON e.id_veiculo=v.id AND v.sigla_cd=?
                 JOIN tipos_veiculo_mbescala t ON v.id_tipo_veiculo=t.id AND t.sigla_cd=v.sigla_cd
                 LEFT JOIN atrasos_mbescala ar ON ar.id_escala=e.id
@@ -396,7 +398,7 @@ final class FrotaRepositorio
     {
         $stmt = $this->db->prepare("SELECT e.id FROM escalas_mbescala e
             JOIN veiculos_mbescala v ON v.id=? AND v.sigla_cd=?
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=v.sigla_cd
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=v.sigla_cd
             WHERE e.id=? AND (r.id IS NOT NULL OR (e.id_rota IS NULL AND m.id IS NOT NULL))
               AND (e.id_veiculo=v.id OR EXISTS (SELECT 1 FROM escalas_auditoria_mbescala ea
@@ -439,7 +441,7 @@ final class FrotaRepositorio
                 vd.id AS id_veiculo_de, vp.id AS id_veiculo_para, vd.placa AS veiculo_de_placa, vp.placa AS veiculo_para_placa
             FROM escalas_auditoria_mbescala ea
             JOIN escalas_mbescala e ON e.id=ea.id_escala
-            LEFT JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+            LEFT JOIN " . ProgramacaoFrota::malha($this->pdo()) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
             LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=?
             LEFT JOIN veiculos_mbescala vd ON vd.id=ea.id_veiculo_de AND vd.sigla_cd=?
             LEFT JOIN veiculos_mbescala vp ON vp.id=ea.id_veiculo_para AND vp.sigla_cd=?

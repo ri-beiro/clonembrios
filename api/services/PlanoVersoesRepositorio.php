@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/ProgramacaoFrota.php';
 require_once __DIR__ . '/CalendarioRegimeEscala.php';
 require_once __DIR__ . '/PrevisaoMalha.php';
 require_once __DIR__ . '/PlanoFolgasCenario.php';
@@ -207,7 +208,8 @@ final class PlanoVersoesRepositorio
 
                 $existente = $this->ler(
                     "SELECT id, id_motorista, id_veiculo, id_ajudante, status_escala
-                     FROM escalas_mbescala WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
+                     FROM escalas_mbescala e WHERE id_rota = ? AND data_escala = ? AND status_escala <> 'Cancelada'
+                       AND NOT " . ProgramacaoFrota::somenteFrotaSql($this->db instanceof PDO ? $this->db : null, 'e') . "
                      ORDER BY id LIMIT 1 FOR UPDATE",
                     [$idRota, $dia]
                 )[0] ?? null;

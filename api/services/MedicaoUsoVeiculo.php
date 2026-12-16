@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/ProgramacaoFrota.php';
 
 /** Registra medição manual de uma viagem identificada, sem converter previsões em medições. */
 final class MedicaoUsoVeiculo {
@@ -37,7 +38,7 @@ final class MedicaoUsoVeiculo {
             $this->db->beginTransaction();
             $q = $this->db->prepare("SELECT e.id_rota,e.id_motorista,e.id_ajudante,e.id_veiculo,e.data_escala,e.status_escala,
                     m.id AS motorista_cd, aj.id AS ajudante_cd
-                FROM escalas_mbescala e JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
+                FROM escalas_mbescala e JOIN " . ProgramacaoFrota::malha($this->db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota AND r.sigla_cd=?
                 LEFT JOIN motoristas_mbescala m ON m.id=e.id_motorista AND m.sigla_cd=r.sigla_cd
                 LEFT JOIN ajudantes_mbescala aj ON aj.id=e.id_ajudante AND aj.sigla_cd=r.sigla_cd
                 WHERE e.id=? FOR UPDATE OF e");

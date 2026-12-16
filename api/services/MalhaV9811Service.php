@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/ProgramacaoFrota.php';
 require_once __DIR__.'/MalhaV987Service.php';
 require_once __DIR__.'/EscalaEngine.php';
 require_once __DIR__.'/FrotaRepositorio.php';
@@ -168,7 +169,7 @@ final class MalhaV9811Service {
              OR EXISTS(SELECT 1 FROM jornada_viagem_revisoes_mbescala j WHERE j.sigla_cd=r.sigla_cd AND j.id_escala=e.id AND j.natureza='execucao')) AS tem_execucao
             FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
             LEFT JOIN malha_viagem_snapshot_mbescala s ON s.id_escala=e.id
-            WHERE r.sigla_cd=? ORDER BY e.data_escala,e.id FOR UPDATE",[$this->cd]);
+            WHERE r.sigla_cd=? AND NOT ".ProgramacaoFrota::somenteFrotaSql($this->db instanceof PDO?$this->db:null,'e')." ORDER BY e.data_escala,e.id FOR UPDATE",[$this->cd]);
     }
     /** Cálculo puro do impacto em viagens existentes e novas ocorrências no horizonte já gerado. */
     public static function impactoViagens(array $p,array $atuais,array $escalas,string $vigencia,DateTimeImmutable $agora,int $carga):array {
@@ -351,7 +352,7 @@ final class MalhaV9811Service {
         $fila=[];
         foreach(array_chunk($novas,50) as $lote){$values=[];$args=[];$pares=[];$chaves=[];$programas=[];
             foreach($lote as $n){$key=$n['rota'].'|'.$n['data'];if(isset($programas[$key]))throw new LogicException('Nova ocorrência duplicada.');$programas[$key]=$n;$values[]="(?,?,'Prevista',?,?,'malha_v9812',UTC_TIMESTAMP())";$args=[...$args,$n['rota'],$n['data'],$n['hora'],$n['duracao']];$pares[]='(?,?)';$chaves=[...$chaves,$n['rota'],$n['data']];}
-            $where=' FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=? WHERE (e.id_rota,e.data_escala) IN ('.implode(',',$pares).') FOR UPDATE';
+            $where=' FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=? WHERE (e.id_rota,e.data_escala) IN ('.implode(',',$pares).') AND NOT '.ProgramacaoFrota::somenteFrotaSql($this->db instanceof PDO?$this->db:null,'e').' FOR UPDATE';
             if($this->ler('SELECT e.id'.$where,[$this->cd,...$chaves]))throw new RuntimeException('Nova ocorrência já existente. Reanalise.');
             $n=$this->executar('INSERT INTO escalas_mbescala(id_rota,data_escala,status_escala,hora_saida_snapshot,duracao_snapshot_hs,snapshot_origem,snapshot_capturado_em) VALUES '.implode(',',$values),$args);
             if($n!==count($lote))throw new RuntimeException('Quantidade de novas viagens divergente.');
