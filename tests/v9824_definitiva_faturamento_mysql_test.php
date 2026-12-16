@@ -53,9 +53,12 @@ $lojasDe = static function (?string $json): array {
     return $lojas;
 };
 /** Lojas do cadastro levadas à semana do dia: a primeira entrega cai em $inicio. */
-$mover = static function (array $l, string $inicio): array {
+$mover = static function (array $l, string $inicio, int $minutos = 0): array {
     $dias = (int)(new DateTimeImmutable(min(array_column($l, 'data'))))->diff(new DateTimeImmutable($inicio))->format('%r%a');
-    return array_map(fn($x) => ['data'=>(new DateTimeImmutable($x['data']))->modify(($dias >= 0 ? '+' : '') . $dias . ' days')->format('Y-m-d')] + $x, $l);
+    return array_map(function ($x) use ($dias, $minutos) {
+        $d = (new DateTimeImmutable($x['data'] . ' ' . $x['hora']))->modify(($dias >= 0 ? '+' : '') . $dias . ' days')->modify("+$minutos minutes");
+        return ['data'=>$d->format('Y-m-d'), 'hora'=>$d->format('H:i')] + $x;
+    }, $l);
 };
 $pdf = static fn(string $nome, string $fat, array $viagens) => ['arquivo'=>['nome'=>$nome, 'hash'=>null], 'faturamento'=>$fat, 'viagens'=>$viagens];
 $aplicar = function (string $dia, array $entrada, string $modo = 'auto') use ($db, $cd): array {
@@ -224,6 +227,79 @@ $t('3.1 depois da completa, o PDF parcial é COMPLEMENTAR e não põe nada em st
 });
 $t('3.2 stand-by da completa preservado (B continua fora)', function () use ($ok, $fora, $B) {
     $ok($fora((int)$B['id']) === 1, 'B saiu do stand-by');
+});
+
+// ── 3b. Viagem de vários dias confirmada por uma definitiva anterior ─────────
+// Ex.: rota de 3 dias que veio na definitiva de ontem (sai ontem, termina quinta). Subir a definitiva de
+// outro dia não pode tirá-la da frota: nem stand-by, nem perda/troca da placa.
+$longa = $v("SELECT e.id, e.id_rota, e.data_escala, e.id_veiculo FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota
+    WHERE e.id IN (" . implode(',', array_map('intval', array_map(fn($r) => $idDe[$r], $uniao))) . ") AND r.is_pernoite=1
+    ORDER BY e.id_veiculo IS NULL, COALESCE(e.duracao_snapshot_hs, r.duracao_estimada_hs) DESC LIMIT 1");
+$t('3.3 viagem longa confirmada pela definitiva anterior não vai para stand-by numa completa de outra definitiva (sem faturamento)', function () use ($eq, $ok, $db, $cd, $q, $longa, $lojasDe, $mover, $pdf) {
+    if ($longa === null) { echo "  (sem pernoite confirmada no cenário)\n"; return; }
+    $dia = $longa['data_escala'];
+    $viagens = [];
+    foreach ($q("SELECT e.id_rota, r.paradas_json FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+        WHERE e.data_escala=? AND e.status_escala<>'Cancelada' AND e.id<>?", [$cd, $dia, $longa['id']]) as $e) {
+        if ($l = $lojasDe($e['paradas_json'])) $viagens[] = ['rota'=>$e['id_rota'], 'lojas'=>$mover($l, $dia)];
+    }
+    $entrada = $pdf('outra_definitiva.pdf', $dia, $viagens);
+    $entrada['faturamento'] = null;
+    $p = (new DefinitivaDiaria($db, $cd))->processar($dia, $entrada, false, null, 'completa', 1, 'teste');
+    $eq('completa', $p['tipo'], 'cenário');
+    $ok(!in_array((int)$longa['id'], array_map('intval', array_column($p['standby'], 'id_escala')), true), "{$longa['id_rota']} foi para stand-by");
+    $item = array_values(array_filter($p['viagens'], fn($i) => (int)$i['id_escala'] === (int)$longa['id']))[0] ?? null;
+    $eq('mantida', $item['situacao'] ?? null, 'situação');
+    $ok(str_contains((string)($item['motivo'] ?? ''), 'outra definitiva'), 'motivo: ' . ($item['motivo'] ?? ''));
+    $eq($longa['id_veiculo'] === null ? null : (string)$longa['id_veiculo'],
+        ($r = $q('SELECT id_veiculo FROM escalas_mbescala WHERE id=?', [$longa['id']])[0]['id_veiculo']) === null ? null : (string)$r, 'placa (prévia desfeita)');
+});
+$t('3.4 na mesma prévia, a placa da viagem longa não é retirada nem trocada (conflito/redistribuição)', function () use ($eq, $db, $cd, $q, $longa, $lojasDe, $mover, $pdf) {
+    if ($longa === null || $longa['id_veiculo'] === null) { echo "  (sem pernoite com placa no cenário)\n"; return; }
+    $dia = $longa['data_escala'];
+    $viagens = [];
+    foreach ($q("SELECT e.id_rota, r.paradas_json FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+        WHERE e.data_escala=? AND e.status_escala<>'Cancelada' AND e.id<>?", [$cd, $dia, $longa['id']]) as $e) {
+        if ($l = $lojasDe($e['paradas_json'])) $viagens[] = ['rota'=>$e['id_rota'], 'lojas'=>$mover($l, $dia, 90)];
+    }
+    $entrada = $pdf('outra_definitiva.pdf', $dia, $viagens);
+    $entrada['faturamento'] = null;
+    $s = new DefinitivaDiaria($db, $cd);
+    $prev = $s->processar($dia, $entrada, false, null, 'completa', 1, 'teste');
+    $item = array_values(array_filter($prev['viagens'], fn($i) => (int)$i['id_escala'] === (int)$longa['id']))[0] ?? null;
+    $placa = $q('SELECT placa FROM veiculos_mbescala WHERE id=?', [$longa['id_veiculo']])[0]['placa'] ?? null;
+    $eq($placa, $item['placa_final'] ?? null, 'placa final');
+    $mexeu = array_filter(array_merge($prev['frota']['removidas'], $prev['frota']['realocadas'], $prev['frota']['liberadas']),
+        fn($x) => (int)$x['id_escala'] === (int)$longa['id']);
+    $eq([], array_values($mexeu), 'movimentos da placa');
+});
+
+$t('3.5 conflito de placa com viagem da véspera: a viagem longa confirmada não perde a placa', function () use ($eq, $ok, $db, $cd, $q, $longa, $lojasDe, $mover, $pdf) {
+    if ($longa === null || $longa['id_veiculo'] === null) { echo "  (sem pernoite com placa no cenário)\n"; return; }
+    $dia = $longa['data_escala'];
+    $vespera = (new DateTimeImmutable($dia))->modify('-1 day')->format('Y-m-d');
+    // Viagem da véspera que ainda roda quando a longa começa: recebe a MESMA placa (conflito forçado).
+    $x = $q("SELECT e.id, e.id_veiculo FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+        WHERE e.data_escala=? AND e.status_escala<>'Cancelada' AND e.id<>? AND r.situacao='Ativa'
+          AND " . OcupacaoVeiculo::fimOperacionalSql($db, true) . " > ? AND " . OcupacaoVeiculo::saidaSql($db, true) . " < ?
+        ORDER BY e.id LIMIT 1", [$cd, $vespera, $longa['id'], $dia . ' 00:30:00', $dia . ' 00:00:00'])[0] ?? null;
+    if ($x === null) { echo "  (sem viagem da véspera sobreposta)\n"; return; }
+    $db->prepare('UPDATE escalas_mbescala SET id_veiculo=? WHERE id=?')->execute([$longa['id_veiculo'], $x['id']]);
+    try {
+        $viagens = [];
+        foreach ($q("SELECT e.id_rota, r.paradas_json FROM escalas_mbescala e JOIN rotas_mbescala r ON r.id=e.id_rota AND r.sigla_cd=?
+            WHERE e.data_escala=? AND e.status_escala<>'Cancelada' AND e.id<>?", [$cd, $dia, $longa['id']]) as $e) {
+            if ($l = $lojasDe($e['paradas_json'])) $viagens[] = ['rota'=>$e['id_rota'], 'lojas'=>$mover($l, $dia)];
+        }
+        $entrada = $pdf('outra_definitiva.pdf', $dia, $viagens);
+        $entrada['faturamento'] = null;
+        $prev = (new DefinitivaDiaria($db, $cd))->processar($dia, $entrada, false, null, 'complementar', 1, 'teste');
+        $perdeu = array_filter($prev['frota']['removidas'], fn($r) => (int)$r['id_escala'] === (int)$longa['id']);
+        $eq([], array_values($perdeu), 'placa retirada da viagem longa');
+        $ok((bool)array_filter($prev['avisos'], fn($a) => str_contains($a, 'revise manualmente')), 'conflito deveria ser avisado: ' . json_encode($prev['avisos'], JSON_UNESCAPED_UNICODE));
+    } finally {
+        $db->prepare('UPDATE escalas_mbescala SET id_veiculo=? WHERE id=?')->execute([$x['id_veiculo'], $x['id']]);
+    }
 });
 
 // ── 4. Faturamento seguinte, nos mesmos dias ────────────────────────────────

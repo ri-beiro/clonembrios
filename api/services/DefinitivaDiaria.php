@@ -48,6 +48,8 @@ final class DefinitivaDiaria
     private ?int $usuario = null;
     private string $username = 'sistema';
     private string $motivoBase = '';
+    /** Viagens confirmadas por OUTRA definitiva (id_escala → descrição): não vão para stand-by nem perdem/trocam a placa. */
+    private array $protegidas = [];
 
     public function __construct(private readonly PDO $db, private readonly string $cd)
     {
@@ -440,6 +442,27 @@ final class DefinitivaDiaria
         return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN), true);
     }
 
+    /**
+     * Viagens já confirmadas por uma definitiva de OUTRO faturamento (ou, sem faturamento, de outro arquivo):
+     * pertencem àquela definitiva — ex.: rota de vários dias confirmada ontem — e esta não as tira da frota.
+     */
+    private function confirmadasPorOutra(array $ids, ?string $faturamento): array
+    {
+        if (!$ids) return [];
+        $stmt = $this->db->prepare('SELECT v.id_escala, d.faturamento, d.data_operacao, d.arquivo_nome FROM ' . self::TABELA_VIAGENS . ' v
+            JOIN ' . self::TABELA . ' d ON d.id=v.id_definitiva
+            WHERE d.sigla_cd=? AND NOT (d.faturamento <=> ?) AND v.situacao IN (\'alterada\',\'sem_alteracao\',\'nova\',\'mantida\')
+              AND v.id_escala IN (' . implode(',', array_fill(0, count($ids), '?')) . ')
+            ORDER BY d.id DESC');
+        $stmt->execute([$this->cd, $faturamento, ...$ids]);
+        $mapa = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $mapa[(int)$r['id_escala']] ??= $r['faturamento'] !== null ? 'faturamento ' . self::br((string)$r['faturamento'])
+                : 'de ' . self::br((string)$r['data_operacao']);
+        }
+        return $mapa;
+    }
+
     private function executar(string $diaClicado, array $entrada, string $modo, DateTimeImmutable $agora, bool $confirmar, array $plano): array
     {
         $this->frotaTocadas = [];
@@ -502,6 +525,9 @@ final class DefinitivaDiaria
         $lojasCadastro = $this->cadastroLojas($entrada['viagens'], $siglasCad);
         $ctx = ['cadastros'=>$cadastros, 'metricas'=>$metricas, 'paradasCad'=>$paradasCad, 'metricasCad'=>$metricasCad,
             'lojasCadastro'=>$lojasCadastro, 'presentes'=>$presentes, 'plano'=>$plano, 'tipo'=>$tipo, 'agora'=>$agora];
+        $idsDias = [];
+        foreach ($escalasPorDia as $lista) foreach ($lista as $e) $idsDias[] = (int)$e['id'];
+        $this->protegidas = $this->confirmadasPorOutra($idsDias, $faturamento);
 
         $itens = $standby = $placasAntes = $finais = $porDia = [];
         $frota = ['removidas'=>[], 'avisos'=>[], 'pendencias_motivo'=>[]];
@@ -750,7 +776,13 @@ final class DefinitivaDiaria
                 'saida_nova'=>null, 'duracao_nova'=>null, 'placa'=>$e['placa'], 'motorista'=>$e['motorista'], 'lojas'=>null, 'caixas'=>null,
                 'diferencas'=>null, 'recuperada'=>false];
             $saida = OcupacaoVeiculo::dataHora($dia . ' ' . $e['hora']);
-            if (!(int)$e['fora'] && $saida !== null && $saida <= $agora) {
+            if (!(int)$e['fora'] && isset($this->protegidas[(int)$e['id']])) {
+                // Ex.: viagem de 3 dias que veio na definitiva de ontem: a de hoje não a tira da frota.
+                $item['situacao'] = 'mantida';
+                $item['motivos'] = [];
+                $item['motivo'] = 'Não consta neste PDF, mas foi confirmada por outra definitiva (' . $this->protegidas[(int)$e['id']]
+                    . '); mantida na escala de veículos com a placa.';
+            } elseif (!(int)$e['fora'] && $saida !== null && $saida <= $agora) {
                 $item['situacao'] = 'mantida';
                 $item['motivos'] = [];
                 $item['motivo'] = 'Não consta na definitiva, mas já foi iniciada; mantida na escala de veículos.';
@@ -1114,7 +1146,9 @@ final class DefinitivaDiaria
                     continue;
                 }
                 // Conflito: $r começa depois de $mantida e se sobrepõe.
-                $podePerder = static fn(array $x): bool => $x['data_escala'] === $dia && $x['inicio'] > $agoraTxt;
+                $protegidas = $this->protegidas;
+                $podePerder = static fn(array $x): bool => $x['data_escala'] === $dia && $x['inicio'] > $agoraTxt
+                    && !isset($protegidas[(int)$x['id']]);
                 $perde = $podePerder($r) ? $r : ($podePerder($mantida) ? $mantida : null);
                 if ($perde === null) {
                     $avisos[] = "Placa {$placa}: Rotas {$mantida['id_rota']} e {$r['id_rota']} se sobrepõem e nenhuma pode ser trocada pela definitiva; revise manualmente.";
@@ -1157,7 +1191,7 @@ final class DefinitivaDiaria
         if (!$habilitadas) return;
         $moveis = [];
         foreach ($this->escalasDoDia($dia) as $e) {
-            if ($e['id_veiculo'] === null || !isset($habilitadas[(int)$e['id_veiculo']]) || (int)$e['fora']
+            if ($e['id_veiculo'] === null || !isset($habilitadas[(int)$e['id_veiculo']]) || (int)$e['fora'] || isset($this->protegidas[(int)$e['id']])
                 || ClassificacaoRota::terceirizada($e) || (int)$e['atraso_minutos'] > 0 || (int)$e['confirmado_pdf'] > 0
                 || !in_array($e['status_escala'], ['Prevista', 'Extra Pendente', 'Confirmada'], true)) continue;
             $saida = OcupacaoVeiculo::dataHora($dia . ' ' . $e['hora']);
