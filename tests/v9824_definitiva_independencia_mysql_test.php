@@ -41,7 +41,8 @@ $v = static fn(string $sql, array $p = []) => $q($sql, $p)[0] ?? null;
 // Programação de MOTORISTAS: tudo da viagem que não é placa.
 $CAMPOS_MOTORISTA = 'id,id_motorista,id_ajudante,id_rota,data_escala,status_escala,hora_saida_manual,duracao_manual,'
     . 'confirmado_pdf,atraso_minutos,hora_saida_snapshot,duracao_snapshot_hs,snapshot_origem';
-$motoristas = static fn() => $q("SELECT $CAMPOS_MOTORISTA FROM escalas_mbescala ORDER BY id");
+// Viagens incluídas só na frota (rota que veio só na definitiva) não pertencem à escala de motoristas.
+$motoristas = static fn() => $q("SELECT $CAMPOS_MOTORISTA FROM escalas_mbescala e WHERE NOT " . ProgramacaoFrota::somenteFrotaSql($db, 'e') . " ORDER BY id");
 $escalasCompletas = static fn() => $q('SELECT * FROM escalas_mbescala ORDER BY id');
 $checksum = static fn(string $tabela) => (string)$v("CHECKSUM TABLE $tabela")['Checksum'];
 $saida = static function (int $id, bool $frota) use ($db, $v): string {
@@ -105,10 +106,10 @@ $montar = function (bool $comB) use ($doDia, $A, $B, $lojasDe, $mais40, $noDia):
     }
     return ['arquivo'=>['nome'=>'definitiva_teste.pdf', 'hash'=>null], 'faturamento'=>null, 'viagens'=>$viagens];
 };
-$aplicar = function (array $entrada, bool $cancelar, string $cdUsado = '') use ($db, $cd, $dia): array {
+$aplicar = function (array $entrada, string $modo, string $cdUsado = '') use ($db, $cd, $dia): array {
     $s = new DefinitivaDiaria($db, $cdUsado ?: $cd);
-    $previa = $s->processar($dia, $entrada, false, null, $cancelar, 1, 'teste');
-    return $s->processar($dia, $entrada, true, $previa['token'], $cancelar, 1, 'teste');
+    $previa = $s->processar($dia, $entrada, false, null, $modo, 1, 'teste');
+    return $s->processar($dia, $entrada, true, $previa['token'], $modo, 1, 'teste');
 };
 
 // ── Estado antes ────────────────────────────────────────────────────────────
@@ -120,7 +121,7 @@ $saidaAAntes = $saida((int)$A['id'], false);
 $statusBAntes = $v('SELECT status_escala FROM escalas_mbescala WHERE id=?', [$B['id']])['status_escala'];
 
 echo "Cenário: dia $dia, " . count($doDia) . " rotas; A={$A['id_rota']} (+40 min), B={$B['id_rota']} (fora do PDF), C={$C['id_rota']} (sem viagem no dia)\n";
-$r1 = $aplicar($montar(false), true);
+$r1 = $aplicar($montar(false), 'completa');
 $porRota = []; foreach ($r1['viagens'] as $i) $porRota[$i['rota']] = $i;
 
 // ── 1. Motoristas ───────────────────────────────────────────────────────────
@@ -130,7 +131,7 @@ $t('1.1 programação de motoristas idêntica (rota, horário, duração, status
     foreach ($motoristasAntes as $k => $linha) if (($depois[$k] ?? null) !== $linha) $dif[] = $linha['id'];
     $eq(0, count($dif), 'viagens alteradas: ' . implode(',', array_slice($dif, 0, 10)) . ' —');
 });
-$t('1.2 nenhuma viagem criada ou excluída', function () use ($eq, $motoristas, $motoristasAntes) {
+$t('1.2 nenhuma viagem da escala de motoristas criada ou excluída', function () use ($eq, $motoristas, $motoristasAntes) {
     $eq(array_column($motoristasAntes, 'id'), array_column($motoristas(), 'id'));
 });
 $t('1.3 horário da viagem visto pelos motoristas não muda (rota A)', function () use ($eq, $saida, $A, $saidaAAntes) {
@@ -151,17 +152,18 @@ $t('2.1 cadastro de rotas e malha preservados', function () use ($eq, $checksum,
 
 // ── 3. Veículos ─────────────────────────────────────────────────────────────
 $t('3.1 programação de veículos da rota A recebe a saída da definitiva (+40 min)', function () use ($eq, $saida, $A, $saidaAAntes, $porRota) {
-    $eq('atualizada', $porRota[$A['id_rota']]['situacao'] ?? null, 'situação A');
+    $eq('alterada', $porRota[$A['id_rota']]['situacao'] ?? null, 'situação A');
     $eq((new DateTimeImmutable($saidaAAntes))->modify('+40 minutes')->format('Y-m-d H:i:s'), $saida((int)$A['id'], true));
 });
-$t('3.2 rota B fora do PDF: placa liberada só na frota e não redistribuída', function () use ($eq, $v, $B, $porRota) {
-    $eq('retirada', $porRota[$B['id_rota']]['situacao'] ?? null, 'situação B');
+$t('3.2 rota B fora da definitiva completa: stand-by, placa liberada só na frota e não redistribuída', function () use ($eq, $v, $B, $porRota) {
+    $eq('standby', $porRota[$B['id_rota']]['situacao'] ?? null, 'situação B');
     $eq(null, $v('SELECT id_veiculo FROM escalas_mbescala WHERE id=?', [$B['id']])['id_veiculo']);
 });
-$t('3.3 rota C sem viagem no dia: informada, nenhuma viagem criada', function () use ($eq, $v, $C, $dia, $porRota) {
-    $eq('nao_prevista', $porRota[$C['id_rota']]['situacao'] ?? null, 'situação C');
-    $eq(null, $porRota[$C['id_rota']]['id_escala'] ?? null, 'id_escala C');
-    $eq(0, (int)$v("SELECT COUNT(*) n FROM escalas_mbescala WHERE id_rota=? AND data_escala=? AND status_escala<>'Cancelada'", [$C['id_rota'], $dia])['n']);
+$t('3.3 rota C sem viagem no dia: incluída só na programação de veículos (nenhuma viagem de motorista)', function () use ($eq, $v, $C, $dia, $porRota, $db) {
+    $eq('nova', $porRota[$C['id_rota']]['situacao'] ?? null, 'situação C');
+    $eq(true, ($porRota[$C['id_rota']]['id_escala'] ?? 0) > 0, 'viagem de frota de C');
+    $eq(0, (int)$v("SELECT COUNT(*) n FROM escalas_mbescala e WHERE id_rota=? AND data_escala=? AND status_escala<>'Cancelada' AND NOT "
+        . ProgramacaoFrota::somenteFrotaSql($db, 'e'), [$C['id_rota'], $dia])['n'], 'viagens de motorista de C');
 });
 $t('3.4 ocupação física: nenhuma placa com viagens sobrepostas (d−3 a d+4, horários de frota)', function () use ($q, $db, $dia, $eq) {
     $ini = OcupacaoVeiculo::inicioSql($db, true); $fim = OcupacaoVeiculo::fimSql($db, true);
@@ -196,18 +198,18 @@ $t('3.6 a definitiva só altera a placa nas viagens (nenhuma outra coluna)', fun
     }
     $eq([], array_slice($dif, 0, 10));
 });
-$t('3.7 viagem retirada fica fora do "Auto Preencher Frota" da semana e da contagem de viagens sem placa', function () use ($eq, $db, $cd, $dia, $B) {
+$t('3.7 viagem em stand-by fica fora do "Auto Preencher Frota" da semana e da contagem de viagens sem placa', function () use ($eq, $db, $cd, $dia, $B) {
     $antes = (new FrotaSemanal($db, $cd))->estado($dia);
     $previa = (new FrotaSemanal($db, $cd))->prever($dia);
     $eq([], array_values(array_filter($previa['propostas'], fn($p) => (int)$p['id_escala'] === (int)$B['id'])), 'proposta para B');
     $eq([], array_values(array_filter($previa['pendencias'], fn($p) => (int)$p['id_escala'] === (int)$B['id'])), 'pendência para B');
     $semPlaca = (int)$db->query("SELECT COUNT(*) FROM escalas_mbescala e
-        JOIN malha_rota_viagem_mbescala r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
+        JOIN " . ProgramacaoFrota::malha($db) . " r ON r.escala_ref_v9811=e.id AND r.id=e.id_rota
         WHERE r.sigla_cd=" . $db->quote($cd) . " AND e.data_escala='$dia' AND e.status_escala<>'Cancelada' AND e.id_veiculo IS NULL
           AND UPPER(TRIM(COALESCE(r.grupo_exigido,''))) <> 'MOD-AVI-FT'
           AND NOT EXISTS (SELECT 1 FROM " . DefinitivaDiaria::TABELA_FROTA . " pf WHERE pf.id_escala=e.id AND pf.fora_definitiva=1)")->fetchColumn();
     $doDia = array_values(array_filter($antes['dias'], fn($d) => $d['data'] === $dia))[0] ?? ['sem_veiculo'=>null];
-    $eq($semPlaca, $doDia['sem_veiculo'], 'sem placa no dia (exclui retiradas)');
+    $eq($semPlaca, $doDia['sem_veiculo'], 'sem placa no dia (exclui stand-by)');
 });
 
 // ── 4. Dias e CDs ───────────────────────────────────────────────────────────
@@ -218,7 +220,7 @@ $t('4.1 viagens de outros dias intactas (inclusive placas)', function () use ($e
 });
 $t('4.2 PDF aplicado em outro CD é recusado sem alterar nada', function () use ($eq, $aplicar, $montar, $escalasCompletas) {
     $antes = $escalasCompletas();
-    try { $aplicar($montar(true), true, 'CDZZ'); throw new RuntimeException('deveria recusar'); }
+    try { $aplicar($montar(true), 'completa', 'CDZZ'); throw new RuntimeException('deveria recusar'); }
     catch (InvalidArgumentException) {}
     $eq(true, $antes === $escalasCompletas(), 'escalas iguais');
 });
@@ -227,16 +229,16 @@ $t('4.2 PDF aplicado em outro CD é recusado sem alterar nada', function () use 
 $t('5.1 reimportar o mesmo PDF não muda nada', function () use ($eq, $aplicar, $montar, $escalasCompletas, $db, $saida, $A) {
     $antes = $escalasCompletas(); $saidaA = $saida((int)$A['id'], true);
     $frotaAntes = $db->query('SELECT id_escala, hora_saida, duracao, fora_definitiva FROM ' . DefinitivaDiaria::TABELA_FROTA . ' ORDER BY id_escala')->fetchAll(PDO::FETCH_NUM);
-    $r = $aplicar($montar(false), true);
+    $r = $aplicar($montar(false), 'completa');
     $eq(0, count($r['frota']['removidas']) + count($r['frota']['distribuidas']), 'placas removidas/distribuídas');
     $eq($frotaAntes, $db->query('SELECT id_escala, hora_saida, duracao, fora_definitiva FROM ' . DefinitivaDiaria::TABELA_FROTA . ' ORDER BY id_escala')->fetchAll(PDO::FETCH_NUM), 'programação de frota');
     $eq(true, $antes === $escalasCompletas(), 'escalas iguais');
     $eq($saidaA, $saida((int)$A['id'], true), 'saída de frota de A');
 });
 $t('5.2 nova versão com a rota B de volta: B volta à programação de veículos', function () use ($eq, $aplicar, $montar, $B, $db) {
-    $r = $aplicar($montar(true), true);
+    $r = $aplicar($montar(true), 'completa');
     $porRota = []; foreach ($r['viagens'] as $i) $porRota[$i['rota']] = $i;
-    $eq(true, in_array($porRota[$B['id_rota']]['situacao'] ?? null, ['sem_alteracao', 'atualizada'], true), 'situação B');
+    $eq(true, in_array($porRota[$B['id_rota']]['situacao'] ?? null, ['sem_alteracao', 'alterada'], true), 'situação B');
     $eq(0, (int)$db->query('SELECT COUNT(*) FROM ' . DefinitivaDiaria::TABELA_FROTA . ' WHERE id_escala=' . (int)$B['id'] . ' AND fora_definitiva=1')->fetchColumn());
     $eq(3, (int)$r['versao'], 'versão');
 });
